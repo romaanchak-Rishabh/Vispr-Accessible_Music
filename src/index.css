@@ -637,19 +637,47 @@ input:focus-visible {
 /* ============================================================
    Mini player — floating glass capsule
    ============================================================ */
+.mini-player-beam {
+  box-shadow: var(--glass-shadow);
+}
+
 .mini-player {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  width: calc(100% - 16px);
-  max-width: 624px;
-  bottom: calc(env(safe-area-inset-bottom) + 58px);
-  z-index: 46;
   background: var(--player-bg);
   border-radius: 16px;
-  box-shadow: var(--glass-shadow);
   overflow: hidden;
-  animation: player-in 0.45s var(--spring);
+  animation: player-in-inner 0.45s var(--spring);
+}
+
+@keyframes player-in-inner {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mini-timeline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 2px;
+  font-size: 11px;
+  color: var(--label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-time {
+  flex-shrink: 0;
+  min-width: 30px;
+  text-align: center;
+}
+
+.mini-seek {
+  flex: 1;
+  min-width: 0;
 }
 
 @keyframes player-in {
@@ -1339,6 +1367,10 @@ input[type='range'].slider:active::-webkit-slider-thumb {
   flex-direction: column;
   height: 100%;
   overflow: hidden;
+}
+
+.desktop-playerbar-beam {
+  flex-shrink: 0;
 }
 
 .desktop-playerbar {

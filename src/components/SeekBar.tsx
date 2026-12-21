@@ -6,6 +6,7 @@ interface SeekBarProps {
   duration: number;
   onSeek: (time: number) => void;
   light?: boolean;
+  compact?: boolean;
 }
 
 /**
@@ -13,7 +14,7 @@ interface SeekBarProps {
  * reliably on iOS / Android / desktop (the native <input type=range> thumb was
  * hidden until hover, which made scrubbing with touch effectively impossible).
  */
-export function SeekBar({ current, duration, onSeek, light = false }: SeekBarProps) {
+export function SeekBar({ current, duration, onSeek, light = false, compact = false }: SeekBarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const [dragPct, setDragPct] = useState<number | null>(null);
@@ -83,7 +84,7 @@ export function SeekBar({ current, duration, onSeek, light = false }: SeekBarPro
         onPointerCancel={endDrag}
         style={{
           position: 'relative',
-          height: 28,
+          height: compact ? 20 : 28,
           display: 'flex',
           alignItems: 'center',
           cursor: 'pointer',
@@ -97,7 +98,7 @@ export function SeekBar({ current, duration, onSeek, light = false }: SeekBarPro
             position: 'absolute',
             left: 0,
             right: 0,
-            height: 7,
+            height: compact ? 4 : 7,
             borderRadius: 4,
             background: light ? 'rgba(255,255,255,0.28)' : 'var(--fill-1)',
             boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.2)'
@@ -115,9 +116,9 @@ export function SeekBar({ current, duration, onSeek, light = false }: SeekBarPro
         <div
           style={{
             position: 'absolute',
-            left: `calc(${shownPct}% - 7.5px)`,
-            width: 15,
-            height: 15,
+            left: `calc(${shownPct}% - ${compact ? 5.5 : 7.5}px)`,
+            width: compact ? 11 : 15,
+            height: compact ? 11 : 15,
             borderRadius: '50%',
             background: '#fff',
             boxShadow: '0 1px 6px rgba(0,0,0,0.45)',

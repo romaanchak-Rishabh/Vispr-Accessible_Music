@@ -1,5 +1,7 @@
 import type { JSX } from 'react';
+import { BorderBeam } from 'border-beam';
 import { usePlayer } from '../store/player';
+import { useSettings } from '../store/settings';
 import { useUI } from '../store/ui';
 import { Artwork } from './Artwork';
 import { SeekBar } from './SeekBar';
@@ -37,12 +39,22 @@ export function DesktopPlayerBar(): JSX.Element | null {
   const cycleRepeat = usePlayer((s) => s.cycleRepeat);
   const setVolume = usePlayer((s) => s.setVolume);
   const toggleQueue = useUI((s) => s.toggleQueue);
+  const theme = useSettings((s) => s.theme);
 
   if (!track) return null;
 
   return (
-    <div className="desktop-playerbar">
-      <div className="playerbar-left">
+    <BorderBeam
+      className="desktop-playerbar-beam"
+      size="md"
+      colorVariant="colorful"
+      strength={0.8}
+      active={isPlaying}
+      theme={theme === 'system' ? 'auto' : theme}
+      borderRadius={0}
+    >
+      <div className="desktop-playerbar">
+        <div className="playerbar-left">
         <Artwork src={track.artwork} className="mini-art" placeholderSize={18} alt="" />
         <div style={{ minWidth: 0 }}>
           <div className="mini-title">{track.title}</div>
@@ -110,7 +122,8 @@ export function DesktopPlayerBar(): JSX.Element | null {
           <QueueIcon size={20} />
         </button>
       </div>
-    </div>
+      </div>
+    </BorderBeam>
   );
 }
 

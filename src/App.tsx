@@ -271,7 +271,7 @@ export default function App(): JSX.Element {
         <PageRouter />
       ) : (
         <>
-          <div className="content-scroll" style={{ paddingBottom: hasQueue ? 150 : 80 }}>
+          <div className="content-scroll" style={{ paddingBottom: hasQueue ? 180 : 80 }}>
             <header className="navbar">
               <div className="navbar-inner">
                 {canGoBack ? (
