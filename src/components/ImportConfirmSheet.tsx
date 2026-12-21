@@ -79,7 +79,11 @@ const defaultForKey = (item: YtItem, key: FieldKey): string => {
     case 'artist2':
       return '';
     case 'album':
-      return item.playlist_title ?? '';
+      return item.album || item.playlist_title || '';
+    case 'genre1':
+      return item.genre ?? '';
+    case 'year':
+      return item.year ? String(item.year) : '';
     default:
       return '';
   }
@@ -103,8 +107,6 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
 
   const libraryTracks = useLibrary((s) => s.tracks);
   const allAlbums = useLibrary((s) => s.albums);
-
-  if (items.length === 0) return null;
 
   const artistOptions = [...new Set(libraryTracks.map((t) => t.artist).concat(libraryTracks.map((t) => t.artist2 ?? '')))]
     .filter(Boolean)
@@ -142,7 +144,9 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
     const fallback = setTimeout(() => {
       if (!cancelled) setGeminiLoading((prev) => ({ ...prev, [it.id]: false }));
     }, 10_000);
-    void fetchGeminiMetadata(geminiApiKey, title, it.uploader, undefined, undefined, ctrl.signal)
+    const contextDesc = it.description || (it.album ? `Album: ${it.album}` : undefined);
+    const contextTags = it.tags?.length ? it.tags : it.language ? [it.language] : undefined;
+    void fetchGeminiMetadata(geminiApiKey, title, it.uploader, contextDesc, contextTags, ctrl.signal)
       .then((meta) => {
         if (cancelled || !meta) return;
         setGeminiMeta((prev) => ({ ...prev, [it.id]: meta }));
@@ -162,6 +166,8 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
       clearTimeout(fallback);
     };
   }, [songIdx, items, geminiApiKey]);
+
+  if (items.length === 0) return null;
 
   const getValue = (it: YtItem, key: FieldKey): string => {
     const ov = edits[it.id];

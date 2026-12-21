@@ -415,9 +415,9 @@ export function HeroSection(): JSX.Element {
               {topTrack.artist} · Updated today · {topTrack.album || 'Mixed'}
             </p>
             <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
-              <button
+              <span
                 className="pill-btn primary"
-                style={{ padding: '10px 20px', fontSize: 15, display: 'flex', alignItems: 'center', gap: 8 }}
+                style={{ padding: '10px 20px', fontSize: 15, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
                 onClick={(e) => {
                   e.stopPropagation();
                   const queue = mixTracks.length > 0 ? mixTracks : [topTrack];
@@ -426,10 +426,10 @@ export function HeroSection(): JSX.Element {
                 }}
               >
                 <PlayIcon size={18} /> Play
-              </button>
-              <button
+              </span>
+              <span
                 className="pill-btn"
-                style={{ padding: '10px 20px', fontSize: 15, display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.2)', color: '#fff' }}
+                style={{ padding: '10px 20px', fontSize: 15, display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.2)', color: '#fff', cursor: 'pointer' }}
                 onClick={(e) => {
                   e.stopPropagation();
                   const queue = mixTracks.length > 0 ? mixTracks : [topTrack];
@@ -438,7 +438,7 @@ export function HeroSection(): JSX.Element {
                 }}
               >
                 <ShuffleIcon size={16} /> Shuffle
-              </button>
+              </span>
             </div>
           </div>
         </button>
@@ -457,11 +457,12 @@ interface MixCardProps {
 }
 
 function MixCard({ title, subtitle, icon, gradient, tracks }: MixCardProps): JSX.Element | null {
+  const cardWidth = useResponsiveCardWidth();
+  const navigate = useUI((s) => s.navigate);
+
   if (tracks.length === 0) return null;
 
   const primaryTrack = tracks[0];
-  const cardWidth = useResponsiveCardWidth();
-  const navigate = useUI((s) => s.navigate);
 
   const handleOpen = () => {
     navigate({ type: 'mix-detail', id: tracks[0].id, title, subtitle, icon, gradient, tracks });
@@ -511,12 +512,12 @@ function MixCard({ title, subtitle, icon, gradient, tracks }: MixCardProps): JSX
           <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.7)', margin: 0 }}>{subtitle}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-          <button
+          <span
             className="pill-btn primary"
-            style={{ padding: '8px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, justifyContent: 'center', minWidth: 0, whiteSpace: 'nowrap' }}
+            style={{ padding: '8px 12px', fontSize: 12, display: 'flex', alignItems: 'center', gap: 5, justifyContent: 'center', minWidth: 0, whiteSpace: 'nowrap', cursor: 'pointer' }}
           >
             <PlayIcon size={13} /> Play
-          </button>
+          </span>
         </div>
       </div>
       <div style={{ position: 'absolute', bottom: 12, right: 12, zIndex: 1, opacity: 0.3 }}>
@@ -592,15 +593,16 @@ interface EnhancedRecentCardProps {
 }
 
 function EnhancedRecentCard({ track, playedAt }: EnhancedRecentCardProps): JSX.Element | null {
-  if (!track) return null;
-
   const playTracks = usePlayer((s) => s.playTracks);
   const openNowPlaying = useUI((s) => s.openNowPlaying);
-  const fullTrack = useLibrary((s) => s.byId[track.id]);
+  const fullTrack = useLibrary((s) => s.byId[track?.id ?? '']);
+  const cardWidth = useResponsiveCardWidth();
+
+  if (!track) return null;
+
   const displayTrack = fullTrack ?? track;
 
   const timeAgo = formatTimeAgo(playedAt);
-  const cardWidth = useResponsiveCardWidth();
 
   return (
     <button
@@ -658,6 +660,7 @@ export function TopPicksSection(): JSX.Element | null {
   const tracks = useLibrary((s) => s.tracks);
   const playCounts = usePlayer((s) => s.playCounts);
   const playTracks = usePlayer((s) => s.playTracks);
+  const cardWidth = useResponsiveCardWidth();
 
   if (tracks.length === 0) return null;
 
@@ -676,8 +679,6 @@ export function TopPicksSection(): JSX.Element | null {
     .map(([artist]) => artist);
 
   if (topArtists.length === 0) return null;
-
-  const cardWidth = useResponsiveCardWidth();
 
   return (
     <div style={{ padding: '0 16px 16px' }}>
@@ -775,9 +776,9 @@ export function StationsSection(): JSX.Element | null {
             <h4 style={{ fontSize: 16, fontWeight: 700, color: '#fff', margin: '8px 0 0' }}>Your Station</h4>
             <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.7)', margin: '4px 0 0' }}>Endless mix of your favorites</p>
             <div style={{ flex: 1 }} />
-            <button className="pill-btn primary" style={{ alignSelf: 'flex-start', padding: '8px 16px', fontSize: 13 }} onClick={(e) => { e.stopPropagation(); playTracks(yourStationTracks, 0, 'Your Station'); }}>
+            <span className="pill-btn primary" style={{ alignSelf: 'flex-start', padding: '8px 16px', fontSize: 13, cursor: 'pointer' }} onClick={(e) => { e.stopPropagation(); playTracks(yourStationTracks, 0, 'Your Station'); }}>
               <PlayIcon size={14} /> Play
-            </button>
+            </span>
           </div>
         </button>
         {genreStations.map((station) => (
@@ -798,12 +799,12 @@ export function StationsSection(): JSX.Element | null {
               <h4 style={{ fontSize: 16, fontWeight: 700, color: '#fff', margin: '8px 0 0' }}>{station.name}</h4>
               <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.7)', margin: '4px 0 0' }}>Non-stop music</p>
               <div style={{ flex: 1 }} />
-              <button className="pill-btn primary" style={{ alignSelf: 'flex-start', padding: '8px 16px', fontSize: 13 }} onClick={(e) => {
+              <span className="pill-btn primary" style={{ alignSelf: 'flex-start', padding: '8px 16px', fontSize: 13, cursor: 'pointer' }} onClick={(e) => {
                 e.stopPropagation();
                 void getStationTracks(station).then((list) => playTracks(list, 0, station.name));
               }}>
                 <PlayIcon size={14} /> Play
-              </button>
+              </span>
             </div>
           </button>
         ))}
@@ -898,10 +899,9 @@ export function EnhancedJumpBackInSection(): JSX.Element | null {
   const playlists = useLibrary((s) => s.playlists);
   const artists = useLibrary((s) => s.artists);
   const byId = useLibrary((s) => s.byId);
+  const cardWidth = useResponsiveCardWidth();
 
   if (albums.length === 0 && playlists.length === 0 && artists.length === 0) return null;
-
-  const cardWidth = useResponsiveCardWidth();
 
   return (
     <div style={{ padding: '0 16px 16px' }}>
@@ -967,12 +967,13 @@ function EnhancedAlbumCard({ album, size = 180, type, trackIds }: EnhancedAlbumC
         {type === 'album' ? 'Album' : type === 'playlist' ? 'Playlist' : 'Artist'}
         {album.artist && ` · ${album.artist}`}
       </div>
-      <button
+      <span
         className="play-overlay-btn"
+        style={{ cursor: 'pointer' }}
         onClick={(e) => { e.stopPropagation(); handlePlay(); }}
       >
         <PlayIcon size={18} />
-      </button>
+      </span>
     </button>
   );
 }

@@ -4,6 +4,7 @@ import { useLibrary } from '../store/library';
 import { usePlayer } from '../store/player';
 import { ACCENTS, applyAppearance, useSettings } from '../store/settings';
 import type { AccentId, ThemeMode } from '../store/settings';
+import { PROVIDERS } from '../lib/providers';
 import { exportLibrary, importLibrary, type ImportProgress } from '../lib/backup';
 import { ReceiveSheet } from './ReceiveSheet';
 import { SpinnerIcon } from './Icons';
@@ -68,6 +69,8 @@ export function SettingsPage(): JSX.Element {
   const setServerMode = useSettings((s) => s.setServerMode);
   const setYtdlpToken = useSettings((s) => s.setYtdlpToken);
   const setYoutubeApiKey = useSettings((s) => s.setYoutubeApiKey);
+  const provider = useSettings((s) => s.provider);
+  const setProvider = useSettings((s) => s.setProvider);
 
   const crossfade = usePlayer((s) => s.crossfade);
   const toggleCrossfade = usePlayer((s) => s.toggleCrossfade);
@@ -160,6 +163,28 @@ export function SettingsPage(): JSX.Element {
         <Row label="Confirm songs before importing">
           <Switch on={confirmImport} onChange={setConfirmImport} />
         </Row>
+        <div style={{ padding: '12px 16px 14px', borderTop: '0.5px solid var(--separator)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <span style={{ fontSize: 15 }}>Music source</span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {PROVIDERS.map((p) => (
+              <button
+                key={p.id}
+                className={`pill-btn${provider === p.id ? ' primary' : ''}`}
+                style={{ padding: '5px 14px', fontSize: 13 }}
+                onClick={() => setProvider(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <span style={{ fontSize: 12, color: 'var(--label-secondary)', lineHeight: 1.4 }}>
+            {provider === 'ytdlp'
+              ? 'Search and download through the yt-dlp server (YouTube). Uses the backend below.'
+              : provider === 'audius'
+                ? 'Streams full tracks directly from the open Audius API. No server or key needed.'
+                : 'Streams full songs from JioSaavn via the unofficial saavn API. No server needed.'}
+          </span>
+        </div>
         <div style={{ padding: '12px 16px 16px', borderTop: '0.5px solid var(--separator)', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <input
             className="search-input"

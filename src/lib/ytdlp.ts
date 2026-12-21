@@ -27,6 +27,15 @@ export interface YtItem {
   duration?: number;
   thumbnail?: string;
   playlist_title?: string;
+  /** Optional pre-filled metadata (used by Audius / JioSaavn imports). */
+  album?: string;
+  year?: number;
+  language?: string;
+  artists?: string[];
+  genre?: string;
+  mood?: string;
+  tags?: string[];
+  description?: string;
 }
 
 export function isYouTubeUrl(url: string): boolean {

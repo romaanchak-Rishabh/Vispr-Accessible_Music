@@ -21,6 +21,12 @@ interface Props {
   onClose: () => void;
 }
 
+const PLACEHOLDER_ALBUMS = new Set(['YouTube', 'Audius', 'JioSaavn', 'Unknown Album']);
+
+function realAlbum(track?: Track): string {
+  return track?.album && !PLACEHOLDER_ALBUMS.has(track.album) ? track.album : '';
+}
+
 export function PostImportSheet({ trackIds, onClose }: Props): JSX.Element | null {
   const byId = useLibrary((s) => s.byId);
   const allAlbums = useLibrary((s) => s.albums);
@@ -51,7 +57,7 @@ export function PostImportSheet({ trackIds, onClose }: Props): JSX.Element | nul
         genre1: t?.genre1 ?? '',
         genre2: t?.genre2 ?? '',
         year: era,
-        album: (t?.album && t.album !== 'YouTube') ? t.album : ''
+        album: realAlbum(t)
       };
     })();
 
@@ -148,8 +154,8 @@ export function PostImportSheet({ trackIds, onClose }: Props): JSX.Element | nul
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 15, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.title}</div>
                 <div style={{ fontSize: 13, color: 'var(--label-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.artist}</div>
-                {currentTrack.album && currentTrack.album !== 'YouTube' && currentTrack.album !== 'Unknown Album' && (
-                  <div style={{ fontSize: 12, color: 'var(--label-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.album}</div>
+                {realAlbum(currentTrack) && (
+                  <div style={{ fontSize: 12, color: 'var(--label-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{realAlbum(currentTrack)}</div>
                 )}
               </div>
             </div>

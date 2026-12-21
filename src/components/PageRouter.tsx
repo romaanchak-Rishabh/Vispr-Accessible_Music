@@ -18,9 +18,9 @@ import { formatGenre } from '../lib/tags';
 import { ReceiveTextSheet } from './ReceiveTextSheet';
 import { PasteShareSheet } from './PasteShareSheet';
 import { shareTracks, shareAlbum, shareArtist, sharePlaylist, shareMix } from '../lib/share';
-import { searchYouTube, type YtSearchResult } from '../lib/ytdlp';
-import type { YtItem } from '../lib/ytdlp';
+import { searchProvider, providerLabel, type ProviderResult } from '../lib/providers';
 import { ImportConfirmSheet, type ImportOverrides } from './ImportConfirmSheet';
+import { PostImportSheet } from './PostImportSheet';
 
 async function isServerReachable(server: string): Promise<boolean> {
   const base = server?.trim().replace(/\/+$/, '') || '';
@@ -797,16 +797,19 @@ function SearchView(): JSX.Element {
   const artists = useLibrary((s) => s.artists);
   const navigate = useUI((s) => s.navigate);
   const [query, setQuery] = useState('');
-  const [ytResults, setYtResults] = useState<YtSearchResult[]>([]);
+  const [ytResults, setYtResults] = useState<ProviderResult[]>([]);
   const [ytLoading, setYtLoading] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
-  const [pendingYtItem, setPendingYtItem] = useState<YtItem | null>(null);
+  const [pendingYtItem, setPendingYtItem] = useState<ProviderResult | null>(null);
+  const [postImportIds, setPostImportIds] = useState<string[] | null>(null);
   const [filterGenre, setFilterGenre] = useState('');
   const [filterYear, setFilterYear] = useState('');
   const [sortBy, setSortBy] = useState<'relevance' | 'title' | 'artist' | 'date'>('relevance');
   const ytdlpServer = useSettings((s) => s.ytdlpServer);
   const ytdlpToken = useSettings((s) => s.ytdlpToken);
+  const provider = useSettings((s) => s.provider);
   const importYouTube = useLibrary((s) => s.importYouTube);
+  const importProviderTrack = useLibrary((s) => s.importProviderTrack);
   const queueYouTubeImport = useLibrary((s) => s.queueYouTubeImport);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -867,7 +870,7 @@ function SearchView(): JSX.Element {
     return filtered;
   }, [query, tracks, filterGenre, filterYear, sortBy]);
 
-  // Debounced YouTube search
+  // Debounced source search (yt-dlp / Audius / JioSaavn)
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const q = query.trim();
@@ -878,7 +881,7 @@ function SearchView(): JSX.Element {
     debounceRef.current = setTimeout(async () => {
       setYtLoading(true);
       try {
-        const res = await searchYouTube(ytdlpServer, ytdlpToken, q, 8);
+        const res = await searchProvider(provider, q, 8, ytdlpServer, ytdlpToken);
         setYtResults(res);
       } catch {
         setYtResults([]);
@@ -887,7 +890,7 @@ function SearchView(): JSX.Element {
       }
     }, 600);
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [query, ytdlpServer, ytdlpToken]);
+  }, [query, provider, ytdlpServer, ytdlpToken]);
 
   // Auto-process download queue when server comes online
   const processQueue = useLibrary((s) => s.processDownloadQueue);
@@ -910,16 +913,8 @@ function SearchView(): JSX.Element {
     return () => { if (queueCheckRef.current) clearInterval(queueCheckRef.current); };
   }, [ytdlpServer, downloadQueue, queueProcessing, processQueue]);
 
-  const handleImportYt = async (item: YtSearchResult): Promise<void> => {
-    // Convert to YtItem and show metadata form
-    setPendingYtItem({
-      id: item.id,
-      title: item.title,
-      webpage_url: item.url || `https://www.youtube.com/watch?v=${item.id}`,
-      uploader: item.uploader,
-      duration: item.duration,
-      thumbnail: item.thumbnail,
-    });
+  const handleImportYt = async (item: ProviderResult): Promise<void> => {
+    setPendingYtItem(item);
   };
 
   const handleConfirmYtImport = async (overrides: Record<string, ImportOverrides>): Promise<void> => {
@@ -928,17 +923,24 @@ function SearchView(): JSX.Element {
     setPendingYtItem(null);
     setImportingId(item.id);
     try {
-      const videoUrl = item.webpage_url || `https://www.youtube.com/watch?v=${item.id}`;
+      if (item.provider !== 'ytdlp') {
+        const res = await importProviderTrack(item, undefined, overrides);
+        useUI.getState().showToast(`Imported from ${providerLabel(item.provider)}`);
+        if (res.trackIds.length > 0) setPostImportIds(res.trackIds);
+        return;
+      }
+      const videoUrl = item.url || `https://www.youtube.com/watch?v=${item.id}`;
       const serverUp = ytdlpServer ? await isServerReachable(ytdlpServer) : false;
       if (serverUp) {
-        await importYouTube(videoUrl, undefined, overrides);
+        const res = await importYouTube(videoUrl, undefined, overrides);
+        if (res.trackIds.length > 0) setPostImportIds(res.trackIds);
       } else {
         const ov = overrides[item.id];
         await queueYouTubeImport({
           id: item.id,
           url: videoUrl,
           title: ov?.title || item.title || '',
-          artist: ov?.artist || item.uploader || '',
+          artist: ov?.artist || item.artist || '',
           artists: ov?.artists,
           album: ov?.album,
           genre1: ov?.genre1,
@@ -952,8 +954,8 @@ function SearchView(): JSX.Element {
           duration: item.duration || 0,
         });
       }
-    } catch {
-      // silent
+    } catch (err) {
+      useUI.getState().showToast(err instanceof Error ? err.message : 'Import failed');
     } finally {
       setImportingId(null);
     }
@@ -1084,13 +1086,13 @@ function SearchView(): JSX.Element {
           )}
 
           <h2 className="section-header" style={{ marginTop: 16 }}>
-            YouTube{ytLoading ? ' — Searching…' : ytResults.length > 0 ? ` — ${ytResults.length} results` : ''}
+            {providerLabel(provider)}{ytLoading ? ' — Searching…' : ytResults.length > 0 ? ` — ${ytResults.length} results` : ''}
           </h2>
           {ytLoading && ytResults.length === 0 ? (
-            <p style={{ textAlign: 'center', color: 'var(--label-secondary)', padding: 20 }}>Searching YouTube…</p>
+            <p style={{ textAlign: 'center', color: 'var(--label-secondary)', padding: 20 }}>Searching {providerLabel(provider)}…</p>
           ) : ytResults.length === 0 && !ytLoading ? (
             <p style={{ textAlign: 'center', color: 'var(--label-secondary)', padding: 20 }}>
-              {results.length === 0 ? `No results for "${query}"` : 'No YouTube results found'}
+              {results.length === 0 ? `No results for "${query}"` : `No ${providerLabel(provider)} results found`}
             </p>
           ) : (
             <div className="group">
@@ -1115,20 +1117,20 @@ function SearchView(): JSX.Element {
                         <PlayIcon size={20} />
                       </div>
                     )}
-                    {r.duration > 0 && (
+                    {(r.duration ?? 0) > 0 && (
                       <span style={{
                         position: 'absolute', bottom: 2, right: 2,
                         background: 'rgba(0,0,0,0.75)', color: '#fff',
                         fontSize: 10, padding: '1px 4px', borderRadius: 3,
                       }}>
-                        {formatDuration(r.duration)}
+                        {formatDuration(r.duration ?? 0)}
                       </span>
                     )}
                   </div>
                   <span className="row-texts" style={{ minWidth: 0 }}>
                     <span className="row-title" style={{ display: 'block' }}>{r.title}</span>
                     <span className="row-subtitle" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {r.uploader || 'YouTube'}
+                      {r.artist || providerLabel(provider)}
                     </span>
                   </span>
                   <span style={{ flexShrink: 0, marginLeft: 8 }}>
@@ -1149,10 +1151,29 @@ function SearchView(): JSX.Element {
 
       {pendingYtItem && (
         <ImportConfirmSheet
-          items={[pendingYtItem]}
+          items={[{
+            id: pendingYtItem.id,
+            title: pendingYtItem.title,
+            webpage_url: pendingYtItem.url,
+            uploader: pendingYtItem.artist,
+            duration: pendingYtItem.duration,
+            thumbnail: pendingYtItem.thumbnail,
+            album: pendingYtItem.album,
+            year: pendingYtItem.year,
+            language: pendingYtItem.language,
+            artists: pendingYtItem.artists,
+            genre: pendingYtItem.genre,
+            mood: pendingYtItem.mood,
+            tags: pendingYtItem.tags,
+            description: pendingYtItem.description,
+          }]}
           onConfirm={(overrides) => void handleConfirmYtImport(overrides)}
           onCancel={() => setPendingYtItem(null)}
         />
+      )}
+
+      {postImportIds && (
+        <PostImportSheet trackIds={postImportIds} onClose={() => setPostImportIds(null)} />
       )}
     </div>
   );

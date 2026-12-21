@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import type { MusicProvider } from '../lib/providers';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -21,8 +22,10 @@ interface SettingsState {
   serverMode: 'auto' | 'manual';
   confirmImport: boolean;
   youtubeApiKey: string;
+  provider: MusicProvider;
   theme: ThemeMode;
   accent: AccentId;
+  setProvider: (provider: MusicProvider) => void;
   setYtdlpServer: (url: string) => void;
   setServerMode: (mode: 'auto' | 'manual') => void;
   setYtdlpToken: (token: string) => void;
@@ -40,8 +43,10 @@ export const useSettings = create<SettingsState>()(
       serverMode: 'auto',
       confirmImport: true,
       youtubeApiKey: '',
+      provider: 'ytdlp',
       theme: 'system',
       accent: 'red',
+      setProvider: (provider) => set({ provider }),
       setYtdlpServer: (ytdlpServer) => set({ ytdlpServer: ytdlpServer.trim().replace(/\/+$/, '') }),
       setServerMode: (serverMode) => set({ serverMode }),
       setYtdlpToken: (ytdlpToken) => set({ ytdlpToken: ytdlpToken.trim() }),

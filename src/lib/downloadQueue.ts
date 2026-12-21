@@ -4,6 +4,7 @@
  */
 
 import { get, set } from 'idb-keyval';
+import type { MusicProvider } from './providers';
 
 const QUEUE_KEY = 'yt:download-queue';
 const CACHE_KEY = 'yt:search-cache';
@@ -11,8 +12,10 @@ const CACHE_KEY = 'yt:search-cache';
 // ── Queue types ────────────────────────────────────────────────
 
 export interface QueuedImport {
-  id: string;            // video ID
-  url: string;           // YouTube URL
+  id: string;            // provider track ID
+  url: string;           // source URL
+  provider?: MusicProvider;
+  streamUrl?: string;    // direct stream URL for non-yt-dlp providers
   title: string;
   artist: string;
   artists?: string[];

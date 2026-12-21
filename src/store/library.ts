@@ -5,6 +5,7 @@ import { pickDirectory, ensurePermission, scanMusicDirectory, supportsDirectoryP
 import { useSettings } from './settings';
 import { eraToYear } from '../lib/tags';
 import type { YtItem } from '../lib/ytdlp';
+import type { MusicProvider, ProviderResult } from '../lib/providers';
 import {
   type QueuedImport,
   loadQueue,
@@ -12,6 +13,22 @@ import {
   removeFromQueue,
   updateQueueItem,
 } from '../lib/downloadQueue';
+
+export type ImportOverridesMap = Record<string, {
+  title?: string;
+  artist?: string;
+  artist2?: string;
+  artists?: string[];
+  album?: string;
+  genre1?: string;
+  genre2?: string;
+  year?: string;
+  artwork?: string;
+  mood?: string;
+  language?: string;
+  tags?: string[];
+  songType?: string;
+}>;
 
 const fileCache = new Map<string, File>();
 const handleCache = new Map<string, FileSystemFileHandle>();
@@ -135,21 +152,12 @@ interface LibraryState {
   importYouTube: (
     url: string,
     onProgress?: (done: number, total: number, label: string) => void,
-    overrides?: Record<string, {
-      title?: string;
-      artist?: string;
-      artist2?: string;
-      artists?: string[];
-      album?: string;
-      genre1?: string;
-      genre2?: string;
-      year?: string;
-      artwork?: string;
-      mood?: string;
-      language?: string;
-      tags?: string[];
-      songType?: string;
-    }>
+    overrides?: ImportOverridesMap
+  ) => Promise<{ imported: number; skipped: number; failed: number; trackIds: string[] }>;
+  importProviderTrack: (
+    item: ProviderResult,
+    onProgress?: (done: number, total: number, label: string) => void,
+    overrides?: ImportOverridesMap
   ) => Promise<{ imported: number; skipped: number; failed: number; trackIds: string[] }>;
   updateTrackMeta: (
     trackId: string,
@@ -526,6 +534,95 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     return { imported: newTracks.length, skipped, failed, trackIds: newTracks.map((t) => t.id) };
   },
 
+  importProviderTrack: async (item, onProgress, overrides) => {
+    const { downloadProviderTrack, providerTrackId, providerAlbum } = await import('../lib/providers');
+    const { blobToDataUrl } = await import('../lib/metadata');
+
+    const trackId = providerTrackId(item.provider, item.id);
+    const ov = overrides?.[item.id];
+
+    if (get().byId[trackId]) {
+      const label = `${item.title} — already in library`;
+      onProgress?.(1, 1, label);
+      return { imported: 0, skipped: 1, failed: 0, trackIds: [] };
+    }
+
+    set({ scanning: true, scanProgress: { scanned: 0, found: 1, label: item.title } });
+    onProgress?.(0, 1, item.title);
+    const newTracks: Track[] = [];
+    let failed = 0;
+
+    try {
+      const dl = await downloadProviderTrack(item);
+
+      let artwork: string | undefined;
+      if (item.thumbnail) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 8000);
+          const thumbResp = await fetch(item.thumbnail, { mode: 'cors', signal: ctrl.signal });
+          clearTimeout(t);
+          if (thumbResp.ok) artwork = (await blobToDataUrl(await thumbResp.blob())) ?? undefined;
+        } catch {
+          /* thumbnail optional */
+        }
+        if (!artwork) artwork = item.thumbnail;
+      }
+
+      const genre1 = ov?.genre1?.trim() || item.genre || undefined;
+      const genre2 = ov?.genre2?.trim() || undefined;
+      const year = eraToYear(ov?.year?.trim()) ?? item.year;
+      const track: Track = {
+        id: trackId,
+        title: ov?.title?.trim() || item.title || dl.filename,
+        artist: ov?.artist?.trim() || item.artist || 'Unknown Artist',
+        artist2: ov?.artist2?.trim() || undefined,
+        artists: ov?.artists?.length ? ov.artists : item.artists?.length ? item.artists : undefined,
+        album: ov?.album?.trim() || item.album?.trim() || providerAlbum(item.provider),
+        genre1,
+        genre2,
+        year,
+        fileName: dl.filename,
+        path: dl.filename,
+        source: 'file',
+        size: dl.blob.size,
+        addedAt: Date.now(),
+        duration: item.duration,
+        artwork: ov?.artwork ?? artwork,
+        mood: ov?.mood || item.mood || undefined,
+        language: ov?.language || item.language || undefined,
+        tags: ov?.tags?.length ? ov.tags : item.tags?.length ? item.tags : undefined,
+        songType: ov?.songType?.trim() || undefined,
+      };
+
+      fileCache.set(track.id, new File([dl.blob], dl.filename, { type: dl.blob.type || 'audio/mpeg' }));
+      try {
+        await db.saveFileBlob(track.id, fileCache.get(track.id)!);
+      } catch {
+        console.warn('[library] blob save skipped for', track.id);
+      }
+      try {
+        await saveCopyToDownloadFolder(dl.filename, dl.blob);
+      } catch {
+        /* download-folder copy optional */
+      }
+      newTracks.push(track);
+      onProgress?.(1, 1, item.title);
+    } catch (err) {
+      failed++;
+      onProgress?.(1, 1, `failed: ${item.title}`);
+      console.warn('[library] provider import failed:', err);
+    } finally {
+      await finalizeImport(set, get, newTracks);
+    }
+
+    if (newTracks.length === 0 && failed > 0) {
+      throw new Error(`Download failed — ${item.title} could not be fetched`);
+    }
+
+    return { imported: newTracks.length, skipped: 0, failed, trackIds: newTracks.map((t) => t.id) };
+  },
+
   updateTrackMeta: async (trackId, patch) => {
     const tracks = get().tracks.map((t) =>
       t.id === trackId
@@ -731,6 +828,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     set({ queueProcessing: true });
     const { ytdlpServer, ytdlpToken } = useSettings.getState();
     const { downloadAudioViaYtDlp } = await import('../lib/ytdlp');
+    const { downloadProviderTrack, providerTrackId, providerAlbum } = await import('../lib/providers');
     const { blobToDataUrl } = await import('../lib/metadata');
 
     for (const item of queue) {
@@ -738,7 +836,16 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         await updateQueueItem(item.id, { status: 'downloading' });
         set({ downloadQueue: await loadQueue() });
 
-        const dl = await downloadAudioViaYtDlp(ytdlpServer, ytdlpToken, item.url);
+        const provider: MusicProvider = item.provider ?? 'ytdlp';
+        const dl = provider === 'ytdlp'
+          ? await downloadAudioViaYtDlp(ytdlpServer, ytdlpToken, item.url)
+          : await downloadProviderTrack({
+              provider,
+              id: item.id,
+              title: item.title,
+              artist: item.artist,
+              streamUrl: item.streamUrl,
+            });
 
         let artwork: string | undefined;
         if (item.thumbnail) {
@@ -753,11 +860,11 @@ export const useLibrary = create<LibraryState>((set, get) => ({
         }
 
         const track: Track = {
-          id: `y-${item.id}`,
+          id: providerTrackId(provider, item.id),
           title: item.title,
           artist: item.artist || 'Unknown Artist',
           artists: item.artists,
-          album: item.album?.trim() || 'YouTube',
+          album: item.album?.trim() || providerAlbum(provider),
           genre1: item.genre1,
           genre2: item.genre2,
           year: item.year,
