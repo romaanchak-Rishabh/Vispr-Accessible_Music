@@ -15,13 +15,64 @@ type CuratedTrack = { id: string; title: string; artist: string; album?: string;
 type CuratedPlaylist = { id: string; title: string; description: string; mood?: string; accent?: string; tracks: CuratedTrack[] };
 type Catalog = { version: number; updatedAt?: string; playlists: CuratedPlaylist[] };
 const CATALOG_URL = '/catalog/curated-playlists.json';
+const SEEN_CURATED_KEY = 'vispr:seen-curated-playlists:v1';
+
+function notifyNewCuratedPlaylists(playlists: CuratedPlaylist[]): void {
+  try {
+    const ids = playlists.map((p) => p.id);
+    const raw = localStorage.getItem(SEEN_CURATED_KEY);
+    if (!raw) {
+      // First visit: record current catalog silently (no spam).
+      localStorage.setItem(SEEN_CURATED_KEY, JSON.stringify(ids));
+      return;
+    }
+    const seen = new Set<string>(JSON.parse(raw) as string[]);
+    const fresh = playlists.filter((p) => !seen.has(p.id));
+    // Update seen immediately so we don't repeat.
+    localStorage.setItem(SEEN_CURATED_KEY, JSON.stringify([...new Set([...seen, ...ids])]));
+    if (fresh.length === 0) return;
+
+    const first = fresh[0];
+    const title = fresh.length === 1 ? 'New curated playlist just dropped' : `${fresh.length} new curated playlists just dropped`;
+    const body = fresh.length === 1
+      ? `"${first.title}" is ready in Browse — ${first.tracks.length} hand-picked tracks. Want the vibe?`
+      : `"${first.title}" and more are waiting in Browse. Fresh picks, zero digging.`;
+
+    // In-app toast (always)
+    try { useUI.getState().showToast(fresh.length === 1 ? `New drop: ${first.title} ✨` : `${fresh.length} new curated playlists in Browse ✨`); } catch {}
+
+    // System notification when permitted (intriguing but clear)
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      const n = new Notification(title, {
+        body,
+        icon: '/icons/icon-192.png',
+        badge: '/icons/icon-192.png',
+        tag: 'vispr-curated-drop',
+        renotify: true,
+        data: { url: '/?tab=browse' },
+      } as NotificationOptions);
+      n.onclick = () => {
+        try { window.focus(); } catch {}
+        try { useUI.getState().setTab('browse'); } catch {}
+        n.close();
+      };
+    }
+  } catch {
+    // never break catalog loading
+  }
+}
 
 export function CuratedPlaylistsSection(): JSX.Element {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetch(CATALOG_URL).then((r) => (r.ok ? r.json() : null)).then((d) => { if (!cancelled && d?.playlists) setCatalog(d as Catalog); }).catch(() => {});
+    fetch(CATALOG_URL).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      if (cancelled || !d?.playlists) return;
+      const next = d as Catalog;
+      setCatalog(next);
+      notifyNewCuratedPlaylists(next.playlists);
+    }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
   const playlists = catalog?.playlists ?? [];

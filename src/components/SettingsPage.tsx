@@ -428,7 +428,7 @@ export function SettingsPage(): JSX.Element {
       <SectionTitle>About</SectionTitle>
       <div className="group" style={{ marginTop: 0 }}>
         <Row label="Version">
-          <span style={{ fontSize: 15, color: 'var(--label-secondary)' }}>1.0.0</span>
+          <span style={{ fontSize: 15, color: 'var(--label-secondary)' }}>1.1.1</span>
         </Row>
         <div style={{ padding: '10px 16px 14px', borderTop: '0.5px solid var(--separator)', fontSize: 12, color: 'var(--label-secondary)' }}>
           Vispr — your personal offline music library. Install it from your browser menu (&quot;Add to Home Screen&quot;) for the full app experience.
