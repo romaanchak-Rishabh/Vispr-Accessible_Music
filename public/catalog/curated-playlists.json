@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "updatedAt": "2026-04-04",
+  "playlists": [
+    {
+      "id": "punjabi-party-starter",
+      "title": "Punjabi Party Starter",
+      "description": "A small high-energy Punjabi set to test curated downloads.",
+      "mood": "Party",
+      "accent": "#ff7a18",
+      "tracks": [
+        {
+          "id": "8-asle-guru-randhawa",
+          "title": "8 Asle",
+          "artist": "Guru Randhawa, Gurjit Gill",
+          "youtubeId": "X7cQq0U1yxA",
+          "durationSec": 228,
+          "entrySec": 30,
+          "exitSec": 150,
+          "language": "punjabi",
+          "genre": "pop",
+          "album": "8 Asle (Single)"
+        },
+        {
+          "id": "3-peg-sharry-mann",
+          "title": "3 Peg",
+          "artist": "Sharry Mann",
+          "youtubeId": "hzTg4zPBtDU",
+          "durationSec": 204,
+          "entrySec": 24,
+          "exitSec": 132,
+          "language": "punjabi",
+          "genre": "pop",
+          "album": "3 Peg (Single)"
+        },
+        {
+          "id": "laung-laachi-mannat-noor",
+          "title": "Laung Laachi",
+          "artist": "Mannat Noor",
+          "youtubeId": "YpkJO_GrCo0",
+          "durationSec": 183,
+          "entrySec": 22,
+          "exitSec": 120,
+          "language": "punjabi",
+          "genre": "romantic",
+          "album": "Laung Laachi"
+        },
+        {
+          "id": "high-rated-gabru-guru-randhawa",
+          "title": "High Rated Gabru",
+          "artist": "Guru Randhawa",
+          "youtubeId": "hjWf8A0YNSE",
+          "durationSec": 214,
+          "entrySec": 35,
+          "exitSec": 145,
+          "language": "punjabi",
+          "genre": "pop",
+          "album": "High Rated Gabru (Single)"
+        },
+        {
+          "id": "lahore-guru-randhawa",
+          "title": "Lahore",
+          "artist": "Guru Randhawa",
+          "youtubeId": "dZ0fwJojhrs",
+          "durationSec": 197,
+          "entrySec": 28,
+          "exitSec": 130,
+          "language": "punjabi",
+          "genre": "pop",
+          "album": "Lahore (Single)"
+        },
+        {
+          "id": "made-in-india-guru-randhawa",
+          "title": "Made in India",
+          "artist": "Guru Randhawa",
+          "youtubeId": "pnMtmKDiiqU",
+          "durationSec": 210,
+          "entrySec": 33,
+          "exitSec": 140,
+          "language": "punjabi",
+          "genre": "pop",
+          "album": "Made in India (Single)"
+        }
+      ]
+    },
+    {
+      "id": "bollywood-chill-starter",
+      "title": "Bollywood Chill Starter",
+      "description": "A small mellow Bollywood set. Good for testing without huge downloads.",
+      "mood": "Chill",
+      "accent": "#4f8cff",
+      "tracks": [
+        {
+          "id": "tum-hi-ho-arijit-singh",
+          "title": "Tum Hi Ho",
+          "artist": "Arijit Singh",
+          "youtubeId": "Umqb9KENgmk",
+          "durationSec": 262,
+          "entrySec": 58,
+          "exitSec": 170,
+          "language": "hindi",
+          "genre": "romantic",
+          "album": "Aashiqui 2"
+        },
+        {
+          "id": "raabta-arijit-singh",
+          "title": "Raabta",
+          "artist": "Arijit Singh",
+          "youtubeId": "zlt38OOqwDc",
+          "durationSec": 243,
+          "entrySec": 40,
+          "exitSec": 150,
+          "language": "hindi",
+          "genre": "romantic",
+          "album": "Agent Vinod"
+        },
+        {
+          "id": "agar-tum-saath-ho",
+          "title": "Agar Tum Saath Ho",
+          "artist": "Alka Yagnik, Arijit Singh",
+          "youtubeId": "sK7riqg2mr4",
+          "durationSec": 341,
+          "entrySec": 62,
+          "exitSec": 210,
+          "language": "hindi",
+          "genre": "romantic",
+          "album": "Tamasha"
+        },
+        {
+          "id": "phir-le-aya-dil",
+          "title": "Phir Le Aya Dil",
+          "artist": "Arijit Singh",
+          "youtubeId": "k6BnSIs3XUQ",
+          "durationSec": 305,
+          "entrySec": 45,
+          "exitSec": 180,
+          "language": "hindi",
+          "genre": "romantic",
+          "album": "Barfi!"
+        },
+        {
+          "id": "channa-mereya",
+          "title": "Channa Mereya",
+          "artist": "Arijit Singh",
+          "youtubeId": "284Ov7ysmfA",
+          "durationSec": 297,
+          "entrySec": 55,
+          "exitSec": 185,
+          "language": "hindi",
+          "genre": "romantic",
+          "album": "Ae Dil Hai Mushkil"
+        },
+        {
+          "id": "kabira",
+          "title": "Kabira",
+          "artist": "Tochi Raina, Rekha Bhardwaj",
+          "youtubeId": "jHNNMj5bNQw",
+          "durationSec": 223,
+          "entrySec": 35,
+          "exitSec": 140,
+          "language": "hindi",
+          "genre": "romantic",
+          "album": "Yeh Jawaani Hai Deewani"
+        }
+      ]
+    }
+  ]
+}

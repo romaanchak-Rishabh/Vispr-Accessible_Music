@@ -21,6 +21,7 @@ import { shareTracks, shareAlbum, shareArtist, sharePlaylist, shareMix } from '.
 import { searchProvider, providerLabel, type ProviderResult } from '../lib/providers';
 import { ImportConfirmSheet, type ImportOverrides } from './ImportConfirmSheet';
 import { PostImportSheet } from './PostImportSheet';
+import { CuratedPlaylistsSection } from './CuratedPlaylists';
 
 async function isServerReachable(server: string): Promise<boolean> {
   const base = server?.trim().replace(/\/+$/, '') || '';
@@ -671,6 +672,7 @@ function BrowseView(): JSX.Element {
     return (
       <div>
         <h1 className="large-title">Browse</h1>
+      <CuratedPlaylistsSection />
         <EmptyLibrary />
       </div>
     );
@@ -684,6 +686,7 @@ function BrowseView(): JSX.Element {
   return (
     <div className="fade-page">
       <h1 className="large-title">Browse</h1>
+      <CuratedPlaylistsSection />
 
       {genres.size > 0 && (
         <>
@@ -1804,46 +1807,66 @@ function ForYouPage(): JSX.Element {
   const favouriteIds = useMemo(() => new Set(tracks.filter((t) => !!t.favouritedAt).map((t) => t.id)), [tracks]);
   const playTracks = usePlayer((s) => s.playTracks);
 
-  const [, setSeed] = useState(() => Date.now());
   const [recs, setRecs] = useState<Recommendation[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'refining' | 'refined' | 'unavailable'>('idle');
   const [embeddingProgress, setEmbeddingProgress] = useState<{ done: number; total: number } | null>(null);
   const [showSweep, setShowSweep] = useState(false);
+  const requestRef = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     const newSeed = Date.now();
-    setSeed(newSeed);
-    setLoading(true);
-    setEmbeddingProgress(null);
+    const recentTracks = recentlyPlayed.map((e) => e.track);
+    // Immediate local heuristic picks; the semantic pass runs in the background
+    // and never blocks playback or the first render.
+    const heuristic = getRecommendations(tracks, playCounts, recentTracks, playlists, favouriteIds, 10, newSeed);
+    setRecs([...heuristic].sort(() => Math.random() - 0.5));
     setShowSweep(true);
-    try {
-      const recentTracks = recentlyPlayed.map((e) => e.track);
-      const results = await getSmartRecommendations(
-        tracks, playCounts, recentTracks, playlists, favouriteIds, 10, newSeed,
-        (done, total) => setEmbeddingProgress({ done, total }),
-      );
-      const shuffled = [...results].sort(() => Math.random() - 0.5);
-      setRecs(shuffled);
-    } catch {
-      const recentTracks = recentlyPlayed.map((e) => e.track);
-      const results = getRecommendations(tracks, playCounts, recentTracks, playlists, favouriteIds, 10, Date.now());
-      const shuffled = [...results].sort(() => Math.random() - 0.5);
-      setRecs(shuffled);
-    } finally {
-      setLoading(false);
-      setEmbeddingProgress(null);
-      setTimeout(() => setShowSweep(false), 1500);
+    window.setTimeout(() => setShowSweep(false), 1500);
+
+    if (heuristic.length === 0) {
+      setPhase('idle');
+      return;
     }
+    const req = ++requestRef.current;
+    setPhase('refining');
+    setEmbeddingProgress(null);
+    void getSmartRecommendations(
+      tracks,
+      playCounts,
+      recentTracks,
+      playlists,
+      favouriteIds,
+      10,
+      newSeed,
+      (done, total) => {
+        if (requestRef.current === req) setEmbeddingProgress({ done, total });
+      },
+    )
+      .then((results) => {
+        if (requestRef.current !== req) return;
+        if (results.length > 0) {
+          setRecs([...results].sort(() => Math.random() - 0.5));
+          setPhase('refined');
+        } else {
+          setPhase('unavailable');
+        }
+      })
+      .catch(() => {
+        if (requestRef.current === req) setPhase('unavailable');
+      })
+      .finally(() => {
+        if (requestRef.current === req) setEmbeddingProgress(null);
+      });
   }, [tracks, playCounts, recentlyPlayed, playlists, favouriteIds]);
 
   useEffect(() => {
     if (status === 'ready' && tracks.length > 0 && recs.length === 0) {
       refresh();
     }
-  }, [status, tracks.length, refresh]);
+  }, [status, tracks.length, recs.length, refresh]);
 
   if (status === 'loading') {
-    return <div style={{ padding: 40, textAlign: 'center', color: 'var(--label-secondary)' }}>Loading…</div>;
+    return <div style={{ padding: 40, textAlign: 'center', color: 'var(--label-secondary)' }}>Loading.</div>;
   }
 
   if (status !== 'ready' || tracks.length === 0) {
@@ -1855,47 +1878,39 @@ function ForYouPage(): JSX.Element {
     );
   }
 
+  const isRefining = phase === 'refining';
+  const statusLine = isRefining
+    ? embeddingProgress
+      ? `Local picks ready · refining with the on-device model (${embeddingProgress.done}/${embeddingProgress.total})`
+      : 'Local picks ready · loading the on-device semantic model in the background (one-time download)…'
+    : phase === 'refined'
+      ? 'Refined with the on-device semantic model. Picked from your library based on your listening history.'
+      : phase === 'unavailable'
+        ? 'Local picks from your listening history. On-device semantic refinement was unavailable, so heuristic picks are shown.'
+        : 'Picked from your library based on what you listen to most.';
+
   return (
     <div className="fade-page" style={{ position: 'relative' }}>
-      {(loading || showSweep) && <div className="magic-sweep" aria-hidden="true" />}
+      {showSweep && <div className="magic-sweep" aria-hidden="true" />}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px 0' }}>
         <h1 className="large-title" style={{ margin: 0 }}>For You</h1>
         <button
-          className="pill-btn"
+          className="ds-btn ds-btn-sm ds-btn-glass"
           onClick={refresh}
-          disabled={loading}
-          style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 5, opacity: loading ? 0.5 : 1 }}
+          disabled={isRefining}
+          style={{ opacity: isRefining ? 0.6 : 1 }}
         >
-          <SparklesIcon size={14} /> {loading ? 'Loading…' : 'Refresh'}
+          <SparklesIcon size={14} /> {isRefining ? 'Refining…' : 'Refresh'}
         </button>
       </div>
 
-      <p style={{ padding: '4px 16px 14px', fontSize: 13, color: 'var(--label-secondary)' }}>
-        {loading && embeddingProgress
-          ? `Embedding library… ${embeddingProgress.done}/${embeddingProgress.total}`
-          : 'Picked from your library based on what you listen to most'}
+      <p className="for-you-status" role="status" aria-live="polite">
+        {statusLine}
       </p>
 
-      {loading && recs.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 40 }}>
-          <div style={{ fontSize: 14, color: 'var(--label-secondary)', marginBottom: 8 }}>
-            Analysing your music taste…
-          </div>
-          {embeddingProgress && (
-            <div style={{ width: 120, height: 3, background: 'var(--fill-secondary)', borderRadius: 2, margin: '0 auto' }}>
-              <div style={{
-                width: `${(embeddingProgress.done / embeddingProgress.total) * 100}%`,
-                height: '100%',
-                background: 'var(--accent)',
-                borderRadius: 2,
-                transition: 'width 0.3s ease',
-              }} />
-            </div>
-          )}
-        </div>
-      ) : recs.length === 0 ? (
+      {recs.length === 0 ? (
         <p style={{ textAlign: 'center', color: 'var(--label-secondary)', padding: 30 }}>
-          Play some songs first — recommendations improve as you listen.
+          Play some songs first - recommendations improve as you listen.
         </p>
       ) : (
         <>
@@ -1910,7 +1925,7 @@ function ForYouPage(): JSX.Element {
               className="pill-btn"
               onClick={() => {
                 const shuffled = [...recs].sort(() => Math.random() - 0.5);
-                playTracks(shuffled.map((r) => r.track), 0, 'For You — Shuffle');
+                playTracks(shuffled.map((r) => r.track), 0, 'For You - Shuffle');
               }}
             >
               <ShuffleIcon size={15} /> Shuffle
