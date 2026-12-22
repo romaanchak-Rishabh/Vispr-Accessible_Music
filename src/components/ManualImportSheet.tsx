@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { useLibrary } from '../store/library';
 import { useSettings } from '../store/settings';
 import { useUI } from '../store/ui';
 import { fetchExternalMetadata } from '../lib/metadataApi';
-import { fetchGeminiMetadata, mapGeminiGenres, getGeminiApiKey } from '../lib/geminiMetadata';
+import { fetchGeminiMetadata, mapGeminiGenres } from '../lib/geminiMetadata';
 import { blobToDataUrl } from '../lib/metadata';
 import { Artwork } from './Artwork';
 import { SpinnerIcon, SparklesIcon } from './Icons';
@@ -38,7 +38,6 @@ export function ManualImportSheet({ url, onClose }: Props): JSX.Element {
     let cancelled = false;
     (async () => {
       const { youtubeApiKey } = useSettings.getState();
-      const geminiApiKey = getGeminiApiKey();
       const meta = await fetchExternalMetadata(url, youtubeApiKey);
       if (cancelled) return;
       if (!meta?.title && !meta?.artist) {
@@ -48,9 +47,9 @@ export function ManualImportSheet({ url, onClose }: Props): JSX.Element {
       setArtist(meta?.artist ?? '');
       setThumb(meta?.thumbnail);
       setLoading(false);
-      // Gemini enrichment
-      if (geminiApiKey && meta?.title) {
-        const geminiResult = await fetchGeminiMetadata(geminiApiKey, meta.title, meta?.artist);
+      // Server-side Gemini enrichment (optional; manual fields still work).
+      if (meta?.title) {
+        const geminiResult = await fetchGeminiMetadata(meta.title, meta?.artist);
         if (cancelled || !geminiResult) return;
         const mapped = mapGeminiGenres(geminiResult.genres);
         setGeminiMeta({

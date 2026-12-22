@@ -10,7 +10,7 @@ import { blobToDataUrl } from '../lib/metadata';
 import { formatArtist, SONG_TYPE_OPTIONS, type SongType } from '../types';
 import { GENRE_OPTIONS, YEAR_OPTIONS, yearToEraValue, eraToDisplayValue, eraToYear } from '../lib/tags';
 import { shareTracks } from '../lib/share';
-import { getGeminiApiKey } from '../lib/geminiMetadata';
+
 import { fetchGeminiMetadata, mapGeminiGenres } from '../lib/geminiMetadata';
 
 export function ActionSheet(): JSX.Element | null {
@@ -126,16 +126,11 @@ export function ActionSheet(): JSX.Element | null {
   };
 
   const rescanMetadata = async (): Promise<void> => {
-    const apiKey = getGeminiApiKey();
-    if (!apiKey) {
-      useUI.getState().showToast('AI API key not configured');
-      return;
-    }
     setRescanning(true);
     try {
-      const meta = await fetchGeminiMetadata(apiKey, track.title, track.artist, undefined, undefined);
+      const meta = await fetchGeminiMetadata(track.title, track.artist, undefined, undefined);
       if (!meta) {
-        useUI.getState().showToast('No metadata found');
+        useUI.getState().showToast('AI metadata unavailable');
         return;
       }
       const genreMapped = mapGeminiGenres(meta.genres);
@@ -155,8 +150,9 @@ export function ActionSheet(): JSX.Element | null {
       useUI.getState().showToast('Metadata updated via AI');
     } catch {
       useUI.getState().showToast('Rescan failed');
+    } finally {
+      setRescanning(false);
     }
-    setRescanning(false);
   };
 
   const player = usePlayer.getState();

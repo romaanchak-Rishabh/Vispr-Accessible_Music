@@ -1,108 +1,83 @@
-"""POST /api/resolve_v2 — multi-provider URL resolve with fallback to yt-dlp."""
+"""POST /api/resolve_v2 - multi-provider URL resolve with fallback to yt-dlp."""
 
 import os
 import sys
-import re
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "v2"))
 
-import json  # noqa: E402
+import _ytbridge as b  # noqa: E402
+from _security import rate_limit, reject_disallowed_origin  # noqa: E402
 
-CORS_HEADERS = [
-    ("Access-Control-Allow-Origin", "*"),
-    ("Access-Control-Allow-Methods", "POST, OPTIONS"),
-    ("Access-Control-Allow-Headers", "Content-Type, X-Auth-Token"),
-]
-
-SECRET = os.environ.get("YTDLP_SECRET", "").strip()
 MAX_PLAYLIST = 300
-
-
-def _response(status, body=b"", obj=None):
-    ctype = "application/json" if obj is not None else "application/octet-stream"
-    if obj is not None:
-        body = json.dumps(obj).encode()
-    headers = list(CORS_HEADERS) + [("Content-Type", ctype), ("Content-Length", str(len(body)))]
-    return str(status), headers, body
-
-
-def _read_json(environ):
-    try:
-        length = int(environ.get("CONTENT_LENGTH") or 0)
-        return json.loads(environ["wsgi.input"].read(length) or b"{}")
-    except Exception:
-        return None
-
-
-def _authorized(environ):
-    if not SECRET:
-        return True
-    return environ.get("HTTP_X_AUTH_TOKEN", "") == SECRET
-
-
-def _normalize_url(url):
-    if "list=RD" in url:
-        m = re.search(r"[?&]v=([\w-]{11})", url)
-        if m:
-            return f"https://www.youtube.com/watch?v={m.group(1)}"
-    return url
 
 
 def app(environ, start_response):
     if environ["REQUEST_METHOD"] == "OPTIONS":
-        status, headers, body = _response(204)
+        status, headers, body = b.response(204, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if reject_disallowed_origin(environ):
+        status, headers, body = b.response(403, obj={"error": "origin not allowed"}, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if environ["REQUEST_METHOD"] != "POST":
+        status, headers, body = b.response(405, obj={"error": "method not allowed"}, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if not rate_limit(environ, bucket="resolve_v2", limit=30, window_sec=60):
+        status, headers, body = b.response(429, obj={"error": "too many requests"}, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if not b.auth_configured():
+        status, headers, body = b.response(503, obj={"error": "server not configured"}, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if not b.authorized(environ):
+        status, headers, body = b.response(401, obj={"error": "unauthorized"}, environ=environ)
         start_response(status, headers)
         return [body]
 
-    if not _authorized(environ):
-        status, headers, body = _response(401, obj={"error": "unauthorized"})
+    payload = b.read_json(environ)
+    if payload is None:
+        status, headers, body = b.response(400, obj={"error": "invalid request body"}, environ=environ)
         start_response(status, headers)
         return [body]
-
-    payload = _read_json(environ)
-    url = (payload or {}).get("url", "").strip() if payload else ""
+    url = b.normalize_url((payload or {}).get("url", ""))
     if not url:
-        status, headers, body = _response(400, obj={"error": "missing url"})
+        status, headers, body = b.response(400, obj={"error": "invalid or unsupported url"}, environ=environ)
         start_response(status, headers)
         return [body]
 
-    url = _normalize_url(url)
-
-    # Try v2 search/resolve provider first
     try:
         from search import resolve_url
         results = resolve_url(url)
         if results:
-            items = [
-                {
-                    "id": r.id,
-                    "title": r.title,
-                    "webpage_url": r.url,
-                    "uploader": r.uploader,
-                    "duration": r.duration,
-                    "thumbnail": r.thumbnail,
+            items = []
+            for r in results[:MAX_PLAYLIST]:
+                vid = (getattr(r, "id", "") or "").strip()
+                if not vid:
+                    continue
+                items.append({
+                    "id": vid,
+                    "title": (getattr(r, "title", "") or "Untitled")[:200],
+                    "webpage_url": f"https://www.youtube.com/watch?v={vid}",
+                    "uploader": (getattr(r, "uploader", "") or "")[:120],
+                    "duration": float(getattr(r, "duration", 0) or 0),
+                    "thumbnail": getattr(r, "thumbnail", "") or None,
                     "playlist_title": None,
-                }
-                for r in results[:MAX_PLAYLIST]
-            ]
-            status, headers, body = _response(200, obj={"items": items})
-            start_response(status, headers)
-            return [body]
-    except Exception as exc:
-        print(f"[v2/resolve] provider failed: {exc}, falling back to yt-dlp")
+                })
+            if items:
+                status, headers, body = b.response(200, obj={"items": items}, environ=environ)
+                start_response(status, headers)
+                return [body]
+    except Exception:
+        pass
 
-    # Fallback to v1 yt-dlp
     try:
-        from _ytbridge import resolve_items as ytdlp_resolve
-        items = ytdlp_resolve(url)
-        status, headers, body = _response(200, obj={"items": items})
-        start_response(status, headers)
-        return [body]
-    except Exception as exc2:
-        from _ytbridge import clean_err
-        status, headers, body = _response(
-            502, obj={"error": f"All providers failed. yt-dlp: {clean_err(str(exc2))}"}
-        )
-        start_response(status, headers)
-        return [body]
+        items = b.resolve_items(url)
+        status, headers, body = b.response(200, obj={"items": items}, environ=environ)
+    except Exception:
+        status, headers, body = b.response(502, obj={"error": "resolve failed"}, environ=environ)
+    start_response(status, headers)
+    return [body]

@@ -98,6 +98,10 @@ SECURITY NOTES
 - The backend can require a shared secret: create a file named .env next to
   server\app.py containing:
       YTDLP_SECRET=some-long-random-word
+# Optional server-side AI metadata (never expose to browser / never use VITE_ prefix):
+# GEMINI_LLM_API_KEY=... (server env only; /api/gemini uses it)
+# ALLOWED_ORIGINS=https://your-app.example.com,https://your-vercel-app.vercel.app
+# HOST=127.0.0.1 (server/app.py local default; set explicitly only when intentionally exposing)
   Then every user puts the same word in the app's "yt-dlp secret" box.
   Recommended if your tunnel URL could leak - otherwise anyone who finds the
   URL can use your backend and your bandwidth.

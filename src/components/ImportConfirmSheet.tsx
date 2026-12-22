@@ -5,7 +5,7 @@ import { Artwork } from './Artwork';
 import { TagInput } from './TagInput';
 import { useLibrary } from '../store/library';
 import { GENRE_OPTIONS, YEAR_OPTIONS, yearToEraValue, eraToDisplayValue, formatGenre } from '../lib/tags';
-import { fetchGeminiMetadata, mapGeminiGenres, getGeminiApiKey, type GeminiMetadata } from '../lib/geminiMetadata';
+import { fetchGeminiMetadata, mapGeminiGenres, type GeminiMetadata } from '../lib/geminiMetadata';
 import { SONG_TYPE_OPTIONS } from '../types';
 import { SparklesIcon } from './Icons';
 
@@ -100,10 +100,10 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
   const [geminiMeta, setGeminiMeta] = useState<Record<string, GeminiMetadata | null>>({});
   const [geminiLoading, setGeminiLoading] = useState<Record<string, boolean>>({});
   const [geminiAccepted, setGeminiAccepted] = useState<Record<string, boolean>>({});
+  const geminiRequestedRef = useRef<Record<string, boolean>>({});
   const [acceptedMsg, setAcceptedMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const geminiApiKey = getGeminiApiKey();
 
   const libraryTracks = useLibrary((s) => s.tracks);
   const allAlbums = useLibrary((s) => s.albums);
@@ -126,38 +126,43 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
     setLookup((prev) => ({ ...prev, [it.id]: 'none' }));
   }, [songIdx, items]);
 
-  // AI metadata lookup
+  // AI metadata lookup (one attempt per item; null = checked/unavailable)
   useEffect(() => {
     const it = items[songIdx];
-    if (!it || !geminiApiKey) return;
-    if (geminiMeta[it.id] !== undefined || geminiLoading[it.id]) return;
+    if (!it) return;
+    if (geminiRequestedRef.current[it.id]) return;
+    geminiRequestedRef.current[it.id] = true;
     const title = (it.title ?? '')
       .replace(/\s*\((official\s*)?(lyric|lyrics|audio|audio\s*only|video|official\s*video|music\s*video|full\s*song|song|hd|4k|extended)\)\s*$/i, '')
       .replace(/\s*-\s*(topic|official|lyrics?)\s*$/i, '')
       .trim();
-    if (!title) return;
+    if (!title) {
+      setGeminiMeta((prev) => (prev[it.id] === undefined ? { ...prev, [it.id]: null } : prev));
+      return;
+    }
     setGeminiLoading((prev) => ({ ...prev, [it.id]: true }));
     let cancelled = false;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8000);
-    // Hard fallback — ensure loading clears even if abort doesn't propagate
     const fallback = setTimeout(() => {
       if (!cancelled) setGeminiLoading((prev) => ({ ...prev, [it.id]: false }));
     }, 10_000);
     const contextDesc = it.description || (it.album ? `Album: ${it.album}` : undefined);
     const contextTags = it.tags?.length ? it.tags : it.language ? [it.language] : undefined;
-    void fetchGeminiMetadata(geminiApiKey, title, it.uploader, contextDesc, contextTags, ctrl.signal)
+    void fetchGeminiMetadata(title, it.uploader, contextDesc, contextTags, ctrl.signal)
       .then((meta) => {
-        if (cancelled || !meta) return;
-        setGeminiMeta((prev) => ({ ...prev, [it.id]: meta }));
+        if (cancelled) return;
+        // Store null too so we don't retry-loop when AI is unavailable.
+        setGeminiMeta((prev) => ({ ...prev, [it.id]: meta ?? null }));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setGeminiMeta((prev) => ({ ...prev, [it.id]: null }));
       })
       .finally(() => {
         clearTimeout(timer);
         clearTimeout(fallback);
-        setGeminiLoading((prev) => {
-          if (prev[it.id]) return { ...prev, [it.id]: false };
-          return prev;
-        });
+        if (!cancelled) setGeminiLoading((prev) => ({ ...prev, [it.id]: false }));
       });
     return () => {
       cancelled = true;
@@ -165,7 +170,8 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
       clearTimeout(timer);
       clearTimeout(fallback);
     };
-  }, [songIdx, items, geminiApiKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- guarded by geminiMeta/geminiLoading checks
+  }, [songIdx, items]);
 
   if (items.length === 0) return null;
 

@@ -147,7 +147,9 @@ node scripts/gen-docs-shots.mjs
 |---|---|
 | `GEMINI_LLM_API_KEY` | Google AI Studio key — enables AI metadata analysis during imports and **Rescan Metadata**. Without it, the wizard works but skips AI suggestions. |
 | `RAPIDAPI_KEY` | RapidAPI key for the v2 search/download providers (faster, avoids some YouTube bot-checks). Optional. |
-| `YTDLP_SECRET` | Require clients to send a matching `x-auth-token` on the yt-dlp endpoints (enter it in the app's YT settings panel). |
+| `YTDLP_SECRET` | Require clients to send a matching `x-auth-token` on yt-dlp endpoints (enter it in app settings). |
+| `ALLOWED_ORIGINS` | Comma-separated CORS allowlist for API endpoints. Local dev origins allowed by default. |
+| `HOST` / `PORT` / `LOAD_DOTENV` | `server/app.py` local options. Default host is `127.0.0.1`; set `LOAD_DOTENV=1` only for local dev env loading. |
 | `YTDLP_COOKIES` | Netscape-format cookies.txt content — helps when YouTube shows "confirm you're not a bot" for datacenter IPs. |
 
 > The repo also ships Python serverless functions (`/api/resolve`, `/api/download`, …) that run yt-dlp **on Vercel itself**, so one deployment contains the whole app — frontend + extraction API. Caveats: Vercel caps buffered responses (~4.5 MB) and execution time (~60s on Hobby), and datacenter IPs get bot-checked often — the self-hosted bridge (below) is the reliable path for real use.
@@ -221,9 +223,10 @@ Files named `Song - Artist.mp3` or plain titles also work — tags always win wh
 
 - **State**: Zustand (+persist). Storage: IndexedDB via `idb-keyval` (file handles and picked file blobs live there, so they survive restarts).
 - **Metadata parsing**: hand-rolled and dependency-free (ID3v2.2/2.3/2.4, MP4 `ilst` atoms incl. `covr`, FLAC Vorbis comments + pictures). Duration from TLEN (MP3), `©dur` (MP4), DURATION (FLAC).
-- **AI enrichment**: Google Gemini (`gemini-3.5-flash-lite`) returns structured JSON (artists/album/genres/year/mood/language/mashup-remix flags) which is mapped onto the app's genre taxonomy.
+- **AI enrichment (optional, server-side)**: browser calls `/api/gemini`; server calls Gemini using a server-side key and returns bounded JSON. Missing key/timeouts/rate limits/malformed output fail safely.
+- **Playback analysis (local)**: bounded Web Audio decode detects silence gaps and estimates an experimental hook window. No audio upload, no LLM audio claims; falls back to Full track.
 - **Classifier**: keyword-based genre classification (Bollywood, Rock, Pop, Classical, …) with era inference from year. Used for stations and recommendations.
-- **Recommendation NLP**: TensorFlow.js Universal Sentence Encoder (on-device, cached in IndexedDB) embeds track text for semantic similarity; `moodMatcher.ts` provides lexical mood scoring for chips/stations using mood/genre tags (Gemini-assigned at import where available).
+- **Recommendations / AI DJ**: fast local heuristic first; optional TF.js semantic refinement runs in background and never blocks playback. DJ reasons are grounded in local metadata/tags.
 - **Sharing**: LZ-compressed share payloads (text or `.vispr.json` file) with conflict detection/resolution. Audio transferred directly via Web Share API.
 - **Backend**: `server/app.py` — threaded Python bridge around yt-dlp (+ optional RapidAPI v2 providers, mutagen tagging, web push). Exposed via Cloudflare quick tunnels; Vercel serverless mirrors exist for zero-infra demos.
 - **Tunnel reliability**: `watch-tunnel.ps1` self-healing loop (backend + cloudflared + BOM-free `tunnel.txt` publish), `tunnelSync.ts` client-side URL polling, optional owner alerts via `telegram-notify.cjs` — see [Shared tunnel](#shared-tunnel-watcher-url-sync--telegram-alerts-owner-only).

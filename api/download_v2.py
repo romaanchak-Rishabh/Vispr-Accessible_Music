@@ -1,4 +1,4 @@
-"""POST /api/download_v2 — multi-provider audio download with fallback to yt-dlp."""
+"""POST /api/download_v2 - multi-provider audio download with fallback to yt-dlp."""
 
 import os
 import sys
@@ -6,57 +6,46 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "v2"))
 
-import json  # noqa: E402
-
-CORS_HEADERS = [
-    ("Access-Control-Allow-Origin", "*"),
-    ("Access-Control-Allow-Methods", "POST, OPTIONS"),
-    ("Access-Control-Allow-Headers", "Content-Type, X-Auth-Token"),
-]
-
-SECRET = os.environ.get("YTDLP_SECRET", "").strip()
-
-
-def _response(status, body=b"", obj=None, extra_headers=None):
-    ctype = "application/json" if obj is not None else "application/octet-stream"
-    if obj is not None:
-        body = json.dumps(obj).encode()
-    headers = list(CORS_HEADERS) + [("Content-Type", ctype), ("Content-Length", str(len(body)))]
-    if extra_headers:
-        headers += extra_headers
-    return str(status), headers, body
-
-
-def _read_json(environ):
-    try:
-        length = int(environ.get("CONTENT_LENGTH") or 0)
-        return json.loads(environ["wsgi.input"].read(length) or b"{}")
-    except Exception:
-        return None
-
-
-def _authorized(environ):
-    if not SECRET:
-        return True
-    return environ.get("HTTP_X_AUTH_TOKEN", "") == SECRET
+import _ytbridge as b  # noqa: E402
+from _security import rate_limit, reject_disallowed_origin  # noqa: E402
 
 
 def app(environ, start_response):
     if environ["REQUEST_METHOD"] == "OPTIONS":
-        status, headers, body = _response(204)
+        status, headers, body = b.response(204, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if reject_disallowed_origin(environ):
+        status, headers, body = b.response(403, obj={"error": "origin not allowed"}, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if environ["REQUEST_METHOD"] != "POST":
+        status, headers, body = b.response(405, obj={"error": "method not allowed"}, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if not rate_limit(environ, bucket="download_v2", limit=20, window_sec=60):
+        status, headers, body = b.response(429, obj={"error": "too many requests"}, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if not b.auth_configured():
+        status, headers, body = b.response(503, obj={"error": "server not configured"}, environ=environ)
+        start_response(status, headers)
+        return [body]
+    if not b.authorized(environ):
+        status, headers, body = b.response(401, obj={"error": "unauthorized"}, environ=environ)
         start_response(status, headers)
         return [body]
 
-    if not _authorized(environ):
-        status, headers, body = _response(401, obj={"error": "unauthorized"})
+    payload = b.read_json(environ)
+    if payload is None:
+        status, headers, body = b.response(400, obj={"error": "invalid request body"}, environ=environ)
         start_response(status, headers)
         return [body]
-
-    payload = _read_json(environ)
-    url = (payload or {}).get("url", "").strip() if payload else ""
-    fmt = (payload or {}).get("format", "mp3").strip() if payload else "mp3"
+    url = b.normalize_url((payload or {}).get("url", ""))
+    fmt = (payload or {}).get("format", "mp3")
+    fmt = fmt if isinstance(fmt, str) and fmt.lower() in {"mp3", "m4a", "mp4"} else "mp3"
     if not url:
-        status, headers, body = _response(400, obj={"error": "missing url"})
+        status, headers, body = b.response(400, obj={"error": "invalid or unsupported url"}, environ=environ)
         start_response(status, headers)
         return [body]
 
@@ -64,50 +53,25 @@ def app(environ, start_response):
     try:
         from download import download_audio
         data, ext, filename = download_audio(url, fmt=fmt)
-        mime = (
-            "audio/mp4" if ext in ("m4a", "mp4")
-            else "audio/webm" if ext in ("webm", "opus")
-            else "audio/mpeg"
-        )
+        mime = "audio/mp4" if ext in ("m4a", "mp4") else "audio/webm" if ext in ("webm", "opus") else "audio/mpeg"
         ascii_name = filename.encode("ascii", "ignore").decode() or f"song.{ext}"
-        status, headers, body = _response(
-            200,
-            body=data,
-            extra_headers=[
-                ("Content-Disposition", f"attachment; filename*=UTF-8''{ascii_name}"),
-            ],
-        )
+        status, headers, body = b.response(200, body=data, extra_headers=[("Content-Disposition", f"attachment; filename*=UTF-8''{ascii_name}")], environ=environ)
         headers = [(k, mime if k == "Content-Type" else v) for k, v in headers]
         start_response(status, headers)
         return [body]
-    except Exception as exc:
-        print(f"[v2/download] providers failed: {exc}, falling back to yt-dlp")
+    except Exception:
+        pass
 
-    # Fallback to v1 yt-dlp
+    # Fallback to yt-dlp
     try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        from _ytbridge import download_audio as ytdlp_download, response as ytdlp_response
-        data, ext, filename = ytdlp_download(url)
-        mime = (
-            "audio/mp4" if ext in ("m4a", "mp4")
-            else "audio/webm" if ext in ("webm", "opus")
-            else "audio/mpeg"
-        )
+        data, ext, filename = b.download_audio(url)
+        mime = "audio/mp4" if ext in ("m4a", "mp4") else "audio/webm" if ext in ("webm", "opus") else "audio/mpeg"
         ascii_name = filename.encode("ascii", "ignore").decode() or f"song.{ext}"
-        status, headers, body = ytdlp_response(
-            200,
-            body=data,
-            extra_headers=[
-                ("Content-Disposition", f"attachment; filename*=UTF-8''{ascii_name}"),
-            ],
-        )
+        status, headers, body = b.response(200, body=data, extra_headers=[("Content-Disposition", f"attachment; filename*=UTF-8''{ascii_name}")], environ=environ)
         headers = [(k, mime if k == "Content-Type" else v) for k, v in headers]
         start_response(status, headers)
         return [body]
-    except Exception as exc2:
-        from _ytbridge import clean_err
-        status, headers, body = _response(
-            502, obj={"error": f"All providers failed. yt-dlp: {clean_err(str(exc2))}"}
-        )
+    except Exception:
+        status, headers, body = b.response(502, obj={"error": "download failed"}, environ=environ)
         start_response(status, headers)
         return [body]

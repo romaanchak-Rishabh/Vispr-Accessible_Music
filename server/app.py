@@ -35,10 +35,15 @@ import io
 import json
 import os
 import re
+import hmac
+import ipaddress
+import socket
 import tempfile
 import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 # ── Firebase Admin (optional — enables push notifications) ──────────────
 _firebase_app = None
@@ -195,15 +200,17 @@ def _send_fcm_push(title, body, url="/"):
     print(f"[push] Sent push to {sent}/{len(tokens)} device(s)")
     return sent
 
-# Load .env file from project root (if present)
-_env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
-if os.path.isfile(_env_path):
-    with open(_env_path) as _f:
-        for _line in _f:
-            _line = _line.strip()
-            if _line and not _line.startswith("#") and "=" in _line:
-                _k, _v = _line.split("=", 1)
-                os.environ.setdefault(_k.strip(), _v.strip())
+# Load .env file from project root only when explicitly enabled for local/dev use.
+# This avoids accidentally importing unrelated local secrets in hosted environments.
+if os.environ.get("LOAD_DOTENV", "").strip().lower() in {"1", "true", "yes"}:
+    _env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
+    if os.path.isfile(_env_path):
+        with open(_env_path) as _f:
+            for _line in _f:
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _k, _v = _line.split("=", 1)
+                    os.environ.setdefault(_k.strip(), _v.strip())
 
 try:
     from yt_dlp import YoutubeDL
@@ -232,10 +239,17 @@ FALLBACK_CLIENTS = [
 #   YTDLP_VISITOR_DATA  visitor_data value captured from a logged-in browser session
 
 
+def auth_configured():
+    return bool(SECRET)
+
+
 def check_auth(headers):
     if not SECRET:
-        return True
-    return headers.get("X-Auth-Token", "") == SECRET
+        return False
+    token = (headers.get("X-Auth-Token", "") or "").strip()
+    if not token:
+        return False
+    return hmac.compare_digest(token, SECRET)
 
 
 def _cookie_opts():
@@ -368,9 +382,14 @@ def _tag_m4a(path, info):
 
 
 def handle_resolve(payload):
-    url = normalize_url(payload.get("url", "").strip())
+    raw = (payload.get("url", "") or "").strip() if isinstance(payload, dict) else ""
+    try:
+        raw = _validate_public_url(raw, allowed_hosts={"youtube.com","youtu.be","youtube-nocookie.com","m.youtube.com","music.youtube.com","www.youtube.com"})
+    except Exception:
+        return 400, {"error": "invalid or unsupported url"}
+    url = normalize_url(raw)
     if not url:
-        return 400, {"error": "missing url"}
+        return 400, {"error": "invalid or unsupported url"}
 
     def attempt(client):
         opts = _opts_for(client, {"skip_download": True, "extract_flat": "in_playlist", "noplaylist": False})
@@ -382,8 +401,8 @@ def handle_resolve(payload):
 
     try:
         items = _run_with_fallback(attempt)
-    except Exception as exc:  # noqa: BLE001
-        return 502, {"error": f"yt-dlp failed: {clean_err(str(exc))}"}
+    except Exception:
+        return 502, {"error": "request failed"}
     return 200, {"items": items}
 
 
@@ -421,9 +440,14 @@ def handle_info(payload):
     PWA can refine metadata from the YouTube description when iTunes has nothing
     (common for Indian/regional songs).
     """
-    url = normalize_url(payload.get("url", "").strip())
+    raw = (payload.get("url", "") or "").strip() if isinstance(payload, dict) else ""
+    try:
+        raw = _validate_public_url(raw, allowed_hosts={"youtube.com","youtu.be","youtube-nocookie.com","m.youtube.com","music.youtube.com","www.youtube.com"})
+    except Exception:
+        return 400, {"error": "invalid or unsupported url"}
+    url = normalize_url(raw)
     if not url:
-        return 400, {"error": "missing url"}
+        return 400, {"error": "invalid or unsupported url"}
 
     def attempt(client):
         opts = _opts_for(client, {"skip_download": True, "noplaylist": True})
@@ -435,8 +459,8 @@ def handle_info(payload):
 
     try:
         info = _run_with_fallback(attempt)
-    except Exception as exc:  # noqa: BLE001
-        return 502, {"error": f"yt-dlp failed: {clean_err(str(exc))}"}
+    except Exception:
+        return 502, {"error": "request failed"}
 
     year = None
     for key in ("release_year", "release_date"):
@@ -465,9 +489,14 @@ def handle_info(payload):
 
 
 def handle_download(payload):
-    url = normalize_url(payload.get("url", "").strip())
+    raw = (payload.get("url", "") or "").strip() if isinstance(payload, dict) else ""
+    try:
+        raw = _validate_public_url(raw, allowed_hosts={"youtube.com","youtu.be","youtube-nocookie.com","m.youtube.com","music.youtube.com","www.youtube.com"})
+    except Exception:
+        return None, (400, {"error": "invalid or unsupported url"})
+    url = normalize_url(raw)
     if not url:
-        return None, (400, {"error": "missing url"})
+        return None, (400, {"error": "invalid or unsupported url"})
     tmpdir = tempfile.mkdtemp(prefix="ytdlp-")
 
     def attempt(client):
@@ -503,8 +532,8 @@ def handle_download(payload):
 
     try:
         return _run_with_fallback(attempt), None
-    except Exception as exc:  # noqa: BLE001
-        return None, (502, {"error": f"yt-dlp failed: {clean_err(str(exc))}"})
+    except Exception:
+        return None, (502, {"error": "download failed"})
     finally:
         try:
             for name in os.listdir(tmpdir):
@@ -523,13 +552,95 @@ def cleanup_dir(path):
         pass
 
 
+def _allowed_origins_server():
+    raw = os.environ.get("ALLOWED_ORIGINS", "").strip()
+    configured = {x.strip() for x in raw.split(",") if x.strip()} if raw else set()
+    defaults = {
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:4173", "http://127.0.0.1:4173",
+        "http://localhost:8080", "http://127.0.0.1:8080",
+    }
+    return defaults | configured
+
+
+def _origin_allowed_server(origin: str) -> bool:
+    if not origin:
+        return True
+    return origin in _allowed_origins_server()
+
+
+def _is_public_ip(ip_str: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
+
+
+def _validate_public_url(raw: str, *, allowed_hosts=None, allow_any_public_https=False) -> str:
+    url = (raw or "").strip()
+    if not url or len(url) > 2048:
+        raise ValueError("invalid url")
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        raise ValueError("invalid url")
+    host = (parts.hostname or "").lower().strip(".")
+    if not host or host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
+        raise ValueError("invalid url")
+    if parts.username or parts.password:
+        raise ValueError("invalid url")
+    if parts.port and parts.port not in (80, 443):
+        raise ValueError("invalid url")
+    if allowed_hosts is not None:
+        ok = any(host == h or host.endswith("." + h) for h in allowed_hosts)
+        if not ok:
+            raise ValueError("unsupported host")
+    if not allow_any_public_https and allowed_hosts is None:
+        raise ValueError("unsupported host")
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except Exception as e:
+        raise ValueError("invalid host") from e
+    addrs = []
+    for info in infos:
+        addr = info[4][0]
+        if addr not in addrs:
+            addrs.append(addr)
+    if not addrs or any(not _is_public_ip(a) for a in addrs):
+        raise ValueError("invalid host")
+    return url
+
+
+_RATE = {}
+_RATE_LOCK = threading.Lock()
+
+def _rate_limit(ip: str, bucket: str, limit: int, window_sec: int) -> bool:
+    now = time.time()
+    key = f"{bucket}:{ip}"
+    with _RATE_LOCK:
+        ts, count = _RATE.get(key, (now, 0))
+        if now - ts > window_sec:
+            ts, count = now, 0
+        count += 1
+        _RATE[key] = (ts, count)
+        if len(_RATE) > 1000:
+            stale = [k for k,(t,_) in _RATE.items() if now - t > window_sec*2]
+            for k in stale[:500]:
+                _RATE.pop(k, None)
+    return count <= limit
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def _cors(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin and _origin_allowed_server(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Auth-Token")
+        self.send_header("Access-Control-Max-Age", "600")
 
     def do_OPTIONS(self):  # noqa: N802
         self.send_response(204)
@@ -561,6 +672,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         path = self.path.split("?")[0]
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin and not _origin_allowed_server(origin):
+            self._json(403, {"error": "origin not allowed"})
+            return
+        ip = (self.client_address[0] if self.client_address else "unknown") or "unknown"
+        if path in ("/api/resolve", "/api/resolve_v2", "/api/info", "/api/download", "/api/download_v2", "/api/search_v2"):
+            if not _rate_limit(ip, path, 30 if 'download' not in path else 15, 60):
+                self._json(429, {"error": "too many requests"})
+                return
+        if path.startswith('/api/push/'):
+            if not _rate_limit(ip, path, 30, 60):
+                self._json(429, {"error": "too many requests"})
+                return
 
         # ── Push notification endpoints (no auth required) ───────────
         if path == "/api/push/register":
@@ -573,16 +697,33 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_push_notify()
             return
 
+        # Gemini metadata (server-side key; no YTDLP auth)
+        if path == "/api/gemini":
+            if not _rate_limit(ip, path, 20, 60):
+                self._json(429, {"error": "too many requests"})
+                return
+            self._handle_gemini()
+            return
+
         valid = ("/api/resolve", "/api/resolve_v2", "/api/info", "/api/download", "/api/download_v2", "/api/search_v2")
         if path not in valid:
             self._json(404, {"error": "not found"})
+            return
+        if not auth_configured():
+            self._json(503, {"error": "server not configured"})
             return
         if not check_auth(self.headers):
             self._json(401, {"error": "unauthorized"})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            payload = json.loads(self.rfile.read(length) or b"{}")
+            if length < 0 or length > 32 * 1024:
+                self._json(413, {"error": "request too large"})
+                return
+            raw = self.rfile.read(length) if length else b"{}"
+            payload = json.loads(raw or b"{}")
+            if not isinstance(payload, dict):
+                raise ValueError("invalid payload")
         except Exception:  # noqa: BLE001
             self._json(400, {"error": "invalid json"})
             return
@@ -633,7 +774,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_search_v2(self, payload):
         """Search YouTube via v2 API providers."""
-        query = (payload.get("query") or "").strip()
+        query = (payload.get("query") or "")
+        query = query.strip()[:120] if isinstance(query, str) else ""
         limit = payload.get("limit", 10)
         if not query:
             self._json(400, {"error": "missing query"})
@@ -658,14 +800,19 @@ class Handler(BaseHTTPRequestHandler):
             ]
             self._json(200, {"results": items})
         except Exception as exc:
-            print(f"[v2] search failed: {exc}")
-            self._json(502, {"error": str(exc)})
+            print(f"[v2] search failed: {type(exc).__name__}")
+            self._json(502, {"error": "search failed"})
 
     def _handle_resolve_v2(self, payload):
         """Try v2 API providers, fall back to yt-dlp."""
-        url = normalize_url(payload.get("url", "").strip())
+        raw = (payload.get("url", "") or "").strip() if isinstance(payload, dict) else ""
+        try:
+            raw = _validate_public_url(raw, allowed_hosts={"youtube.com","youtu.be","youtube-nocookie.com","m.youtube.com","music.youtube.com","www.youtube.com"})
+        except Exception:
+            return 400, {"error": "invalid or unsupported url"}
+        url = normalize_url(raw)
         if not url:
-            return 400, {"error": "missing url"}
+            return 400, {"error": "invalid or unsupported url"}
         # Try v2
         try:
             import sys as _sys
@@ -695,10 +842,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle_download_v2(self, payload):
         """Try v2 API providers, fall back to yt-dlp."""
-        url = normalize_url(payload.get("url", "").strip())
-        fmt = payload.get("format", "mp3").strip()
+        raw = (payload.get("url", "") or "").strip() if isinstance(payload, dict) else ""
+        fmt = payload.get("format", "mp3")
+        fmt = fmt.strip().lower() if isinstance(fmt, str) else "mp3"
+        if fmt not in {"mp3", "m4a", "mp4"}:
+            fmt = "mp3"
+        try:
+            raw = _validate_public_url(raw, allowed_hosts={"youtube.com","youtu.be","youtube-nocookie.com","m.youtube.com","music.youtube.com","www.youtube.com"})
+        except Exception:
+            self._json(400, {"error": "invalid or unsupported url"})
+            return
+        url = normalize_url(raw)
         if not url:
-            self._json(400, {"error": "missing url"})
+            self._json(400, {"error": "invalid or unsupported url"})
             return
         # Try v2
         try:
@@ -747,6 +903,9 @@ class Handler(BaseHTTPRequestHandler):
         """Store an FCM token or Web Push subscription."""
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > 16 * 1024:
+                self._json(413, {"error": "request too large"})
+                return
             payload = json.loads(self.rfile.read(length) or b"{}")
         except Exception:
             self._json(400, {"error": "invalid json"})
@@ -776,6 +935,9 @@ class Handler(BaseHTTPRequestHandler):
         """Remove an FCM token or Web Push subscription."""
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > 16 * 1024:
+                self._json(413, {"error": "request too large"})
+                return
             payload = json.loads(self.rfile.read(length) or b"{}")
         except Exception:
             self._json(400, {"error": "invalid json"})
@@ -790,10 +952,96 @@ class Handler(BaseHTTPRequestHandler):
         _save_tokens(tokens)
         self._json(200, {"ok": True, "count": len(tokens)})
 
-    def _handle_push_notify(self):
-        """Send a push notification to all registered devices."""
+
+    def _handle_gemini(self):
+        api_key = (os.getenv('GEMINI_LLM_API_KEY') or os.getenv('GEMINI_API_KEY') or '').strip()
+        if not api_key:
+            self._json(503, {"error": "AI metadata service is not configured on the server."})
+            return
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > 16 * 1024:
+                self._json(413, {"error": "request too large"})
+                return
+            raw = self.rfile.read(length) if length else b"{}"
+            payload = json.loads(raw or b"{}")
+            if not isinstance(payload, dict):
+                raise ValueError("invalid payload")
+        except Exception:
+            self._json(400, {"error": "invalid json"})
+            return
+        title = str(payload.get('title') or '').strip()[:300]
+        if not title:
+            self._json(400, {"error": "missing title"})
+            return
+        uploader = str(payload.get('uploader') or '').strip()[:200]
+        description = str(payload.get('description') or '').strip()[:1500]
+        tags = payload.get('tags') if isinstance(payload.get('tags'), list) else []
+        tags = [str(t)[:50] for t in tags[:20] if isinstance(t, (str, int, float))]
+        user_lines = [f"Title: {title}"]
+        if uploader: user_lines.append(f"Channel/Artist: {uploader}")
+        if description: user_lines.append(f"Description: {description}")
+        if tags: user_lines.append("Tags: " + ", ".join(tags))
+        system_prompt = """You are a music metadata expert. Given a song title and any available context (artist, description, YouTube tags, etc.), return a JSON object with:
+{"title":"corrected/clean song title","artists":["primary artist","featured artist 1"],"album":"album name or movie name or null","year":2024,"genres":["primary genre"],"language":"primary language","mood":"mood","tags":["tag1"],"isMashup":false,"isRemix":false,"remixer":null}
+Rules: list ALL artists; mashup/remix flags accurate; Bollywood movie name as album; genres 1-5; mood + tags; null if unknown. Return ONLY JSON."""
+        body = {
+            "contents": [{"parts": [{"text": system_prompt + "\n\n" + "\n".join(user_lines)}]}],
+            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 512},
+        }
+        req = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={api_key}",
+            data=json.dumps(body).encode('utf-8'),
+            headers={"Content-Type": "application/json"},
+            method='POST',
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode('utf-8', errors='ignore') or '{}')
+        except Exception:
+            self._json(502, {"error": "AI metadata request failed"})
+            return
+        text = ''
+        try:
+            text = data['candidates'][0]['content']['parts'][0].get('text', '')
+        except Exception:
+            text = ''
+        m = re.search(r'\{[\s\S]*\}', text or '')
+        if not m:
+            self._json(200, {"meta": None})
+            return
+        try:
+            raw = json.loads(m.group(0))
+        except Exception:
+            self._json(200, {"meta": None})
+            return
+        meta = {
+            "title": raw.get('title') if isinstance(raw.get('title'), str) else '',
+            "artists": [a for a in (raw.get('artists') or []) if isinstance(a, str)][:10],
+            "album": raw.get('album') if isinstance(raw.get('album'), str) else None,
+            "year": raw.get('year') if isinstance(raw.get('year'), (int, float)) else None,
+            "genres": [g for g in (raw.get('genres') or []) if isinstance(g, str)][:8],
+            "language": raw.get('language') if isinstance(raw.get('language'), str) else None,
+            "mood": raw.get('mood') if isinstance(raw.get('mood'), str) else None,
+            "tags": [t for t in (raw.get('tags') or []) if isinstance(t, str)][:12],
+            "isMashup": raw.get('isMashup') is True,
+            "isRemix": raw.get('isRemix') is True,
+            "remixer": raw.get('remixer') if isinstance(raw.get('remixer'), str) else None,
+        }
+        self._json(200, {"meta": meta})
+    def _handle_push_notify(self):
+        """Send a push notification to all registered devices."""
+        if not auth_configured():
+            self._json(503, {"error": "server not configured"})
+            return
+        if not check_auth(self.headers):
+            self._json(401, {"error": "unauthorized"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > 8 * 1024:
+                self._json(413, {"error": "request too large"})
+                return
             payload = json.loads(self.rfile.read(length) or b"{}")
         except Exception:
             self._json(400, {"error": "invalid json"})
@@ -820,4 +1068,5 @@ if __name__ == "__main__":
         if count:
             print(f"[push] Startup notification sent to {count} device(s)")
     threading.Thread(target=_startup_push, daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    host = os.environ.get("HOST", "127.0.0.1").strip() or "127.0.0.1"
+    ThreadingHTTPServer((host, PORT), Handler).serve_forever()

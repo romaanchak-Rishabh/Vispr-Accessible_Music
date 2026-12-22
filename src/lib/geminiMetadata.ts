@@ -1,15 +1,5 @@
 import { mapGenre } from './metadataLookup';
 
-const MODEL = 'gemini-3.5-flash-lite';
-const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
-
-declare const __GEMINI_API_KEY__: string;
-
-/** Get Gemini API key from env (injected at build time via vite.config.ts) */
-export function getGeminiApiKey(): string {
-  return __GEMINI_API_KEY__ || '';
-}
-
 export interface GeminiMetadata {
   title: string;
   artists: string[];
@@ -24,95 +14,57 @@ export interface GeminiMetadata {
   remixer: string | null;
 }
 
-const SYSTEM_PROMPT = `You are a music metadata expert. Given a song title and any available context (artist, description, YouTube tags, etc.), return a JSON object with:
-
-{
-  "title": "corrected/clean song title",
-  "artists": ["primary artist", "featured artist 1", "featured artist 2", ...],
-  "album": "album name. If the song is from a movie/film, use the movie name as the album. If unknown, null",
-  "year": 2024 or null,
-  "genres": ["primary genre", "secondary genre", "more if needed"],
-  "language": "primary language",
-  "mood": "e.g. upbeat, melancholic, romantic, energetic, calm, sad, party, devotional",
-  "tags": ["tag1", "tag2", ...],
-  "isMashup": true/false,
-  "isRemix": true/false,
-  "remixer": "remixer/DJ name if remix, else null"
+function parseMeta(raw: unknown): GeminiMetadata | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const artists = Array.isArray(r.artists) ? r.artists.filter((a): a is string => typeof a === 'string') : [];
+  const genres = Array.isArray(r.genres) ? r.genres.filter((g): g is string => typeof g === 'string') : [];
+  const tags = Array.isArray(r.tags) ? r.tags.filter((t): t is string => typeof t === 'string') : [];
+  return {
+    title: typeof r.title === 'string' ? r.title : '',
+    artists,
+    album: typeof r.album === 'string' ? r.album : null,
+    year: typeof r.year === 'number' && Number.isFinite(r.year) ? r.year : null,
+    genres,
+    language: typeof r.language === 'string' ? r.language : null,
+    mood: typeof r.mood === 'string' ? r.mood : null,
+    tags,
+    isMashup: r.isMashup === true,
+    isRemix: r.isRemix === true,
+    remixer: typeof r.remixer === 'string' ? r.remixer : null,
+  };
 }
 
-Rules:
-- List ALL artists you can identify - primary, featured, duet partners, remixers, mashup creators. Be exhaustive.
-- For mashups: list ALL artists from ALL songs in the mashup. Set isMashup: true. The mashup creator/editor goes in "remixer".
-- For remixes: original artist first in artists array, remixer name in "remixer" field. Set isRemix: true.
-- For live versions: keep original artist, note "live" in tags.
-- For Bollywood/Indian: if the song is from a movie, the movie name IS the album.
-- Genres: provide as many as accurately describe the song (at least 1, up to 4-5 if needed).
-- Mood: identify the emotional tone of the song.
-- Tags: freeform labels like "party", "road trip", "heartbreak", "wedding", "dance", "acoustic", etc.
-- If unsure about a field, use null. Return ONLY the JSON, no explanation.`;
-
-function parseResponse(text: string): GeminiMetadata | null {
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) return null;
-  try {
-    const raw = JSON.parse(jsonMatch[0]);
-    return {
-      title: typeof raw.title === 'string' ? raw.title : '',
-      artists: Array.isArray(raw.artists) ? raw.artists.filter((a: unknown) => typeof a === 'string') : [],
-      album: typeof raw.album === 'string' ? raw.album : null,
-      year: typeof raw.year === 'number' ? raw.year : null,
-      genres: Array.isArray(raw.genres) ? raw.genres.filter((g: unknown) => typeof g === 'string') : [],
-      language: typeof raw.language === 'string' ? raw.language : null,
-      mood: typeof raw.mood === 'string' ? raw.mood : null,
-      tags: Array.isArray(raw.tags) ? raw.tags.filter((t: unknown) => typeof t === 'string') : [],
-      isMashup: raw.isMashup === true,
-      isRemix: raw.isRemix === true,
-      remixer: typeof raw.remixer === 'string' ? raw.remixer : null,
-    };
-  } catch {
-    return null;
-  }
-}
-
+/**
+ * Request AI metadata from the server-side Gemini endpoint.
+ * The API key is never exposed to the browser.
+ */
 export async function fetchGeminiMetadata(
-  apiKey: string,
   title: string,
   uploader?: string,
   description?: string,
   tags?: string[],
   signal?: AbortSignal
 ): Promise<GeminiMetadata | null> {
-  if (!apiKey || !title) { console.warn('[gemini] no apiKey or title', { apiKey: !!apiKey, title }); return null; }
-
-  const userMsg = [
-    `Title: ${title}`,
-    uploader ? `Channel/Artist: ${uploader}` : null,
-    description ? `Description: ${description}` : null,
-    tags?.length ? `Tags: ${tags.join(', ')}` : null,
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const body = {
-    contents: [{ parts: [{ text: `${SYSTEM_PROMPT}\n\n${userMsg}` }] }],
-    generationConfig: { temperature: 0.1, maxOutputTokens: 512 },
-  };
+  if (!title.trim()) return null;
 
   try {
-    const resp = await fetch(`${ENDPOINT}?key=${apiKey}`, {
+    const resp = await fetch('/api/gemini', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        title: title.slice(0, 300),
+        uploader: uploader?.slice(0, 200),
+        description: description?.slice(0, 1500),
+        tags: tags?.slice(0, 20),
+      }),
       signal,
     });
 
-    if (!resp.ok) { console.warn('[gemini] API error', resp.status, await resp.text().catch(() => '')); return null; }
-
-    const data = await resp.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    return parseResponse(text);
-  } catch (e) {
-    console.warn('[gemini] fetch failed', e);
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as { meta?: unknown };
+    return parseMeta(data.meta);
+  } catch {
     return null;
   }
 }
