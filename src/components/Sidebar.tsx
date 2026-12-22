@@ -8,6 +8,7 @@ export function Sidebar(): JSX.Element {
   const tab = useUI((s) => s.tab);
   const setTab = useUI((s) => s.setTab);
   const navigate = useUI((s) => s.navigate);
+  const openDj = useUI((s) => s.openDj);
   const pageStack = useUI((s) => s.pageStack);
   const page = pageStack[pageStack.length - 1];
   const playlists = useLibrary((s) => s.playlists);
@@ -26,6 +27,14 @@ export function Sidebar(): JSX.Element {
         <img src="/favicon.svg" alt="" style={{ width: 30, height: 30, borderRadius: 7 }} draggable={false} />
         <span style={{ fontWeight: 700, fontSize: 16 }}>Vispr</span>
       </div>
+
+      <button type="button" className="sidebar-dj-btn" onClick={openDj} aria-label="Open AI DJ">
+        <span className="sidebar-dj-icon" aria-hidden="true"><SparklesIcon size={18} /></span>
+        <span>
+          <strong>AI DJ</strong>
+          <small>Build a set from your library</small>
+        </span>
+      </button>
 
       <button className={`sidebar-item ${tab === 'listen' ? 'active' : ''}`} onClick={() => setTab('listen')}>
         <ListenIcon size={20} /> Listen Now

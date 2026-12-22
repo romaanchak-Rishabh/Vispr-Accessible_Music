@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLibrary } from '../store/library';
 import { usePlayer } from '../store/player';
 import { useUI } from '../store/ui';
@@ -8,7 +8,8 @@ import { ImportBar } from './ImportBar';
 import { PostImportSheet } from './PostImportSheet';
 import { ReceiveTextSheet } from './ReceiveTextSheet';
 import { PasteShareSheet } from './PasteShareSheet';
-import { FolderIcon, SpinnerIcon, ChevronRightIcon, MagnifyingGlassIcon, GearIcon } from './Icons';
+import { FolderIcon, SpinnerIcon, ChevronRightIcon, ChevronDownIcon } from './Icons';
+import { HomeHero } from './HomeHero';
 import type { Album, Track } from '../types';
 import { formatArtist } from '../types';
 import { getSmartRecommendations, getRecommendations, type Recommendation } from '../lib/recommender';
@@ -32,13 +33,13 @@ import {
   StarIcon,
   SparklesIcon,
   PlayIcon,
-  ShuffleIcon,
 } from './Icons';
 
 export function ListenNowView(): JSX.Element {
   const status = useLibrary((s) => s.status);
   const scanning = useLibrary((s) => s.scanning);
   const scanProgress = useLibrary((s) => s.scanProgress);
+  const [showExplore, setShowExplore] = useState(false);
 
   if (status === 'loading') {
     return (
@@ -59,20 +60,41 @@ export function ListenNowView(): JSX.Element {
   }
 
   return (
-    <div className="fade-page">
-      <HeroSection />
+    <div className="fade-page home-v2">
+      <HomeHero />
       <WrappedBanner />
-      <MadeForYouSection />
       <EnhancedRecentlyPlayedSection />
-      <TopPicksSection />
-      <StationsSection />
-      <MoodGenreChips />
-      <EnhancedJumpBackInSection />
-      <EnhancedRecentlyAddedSection />
+
+      <div className="home-explore-toggle-wrap">
+        <button
+          type="button"
+          className="ds-btn ds-btn-glass home-explore-toggle"
+          aria-expanded={showExplore}
+          aria-controls="home-explore-sections"
+          onClick={() => setShowExplore((v) => !v)}
+        >
+          <SparklesIcon size={16} />
+          {showExplore ? 'Hide mixes & discovery' : 'Explore mixes, picks & genres'}
+          <ChevronDownIcon size={16} />
+        </button>
+      </div>
+
+      <div id="home-explore-sections" className="home-secondary" hidden={!showExplore}>
+        {showExplore && (
+          <>
+            <MadeForYouSection />
+            <TopPicksSection />
+            <StationsSection />
+            <MoodGenreChips />
+            <EnhancedJumpBackInSection />
+            <EnhancedRecentlyAddedSection />
+          </>
+        )}
+      </div>
 
       {scanning && scanProgress && (
         <p className="scan-progress" style={{ padding: '0 16px 16px' }}>
-          Importing music… {scanProgress.found > 0 ? `${scanProgress.scanned}/${scanProgress.found}` : 'scanning folder'}
+          Importing music — {scanProgress.found > 0 ? `${scanProgress.scanned}/${scanProgress.found}` : 'scanning folder'}
         </p>
       )}
     </div>
@@ -313,140 +335,6 @@ export function SectionRow({ title, onSeeAll }: { title: string; onSeeAll: () =>
    Listen Now — Apple Music inspired components
    ============================================================ */
 
-// Time-based greeting
-function getGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 5) return 'Late night';
-  if (hour < 12) return 'Good morning';
-  if (hour < 17) return 'Good afternoon';
-  if (hour < 22) return 'Good evening';
-  return 'Late night';
-}
-
-// Hero / Greeting Section
-export function HeroSection(): JSX.Element {
-  const playTracks = usePlayer((s) => s.playTracks);
-  const recentlyPlayed = usePlayer((s) => s.recentlyPlayed);
-  const playCounts = usePlayer((s) => s.playCounts);
-  const tracks = useLibrary((s) => s.tracks);
-  const playlists = useLibrary((s) => s.playlists);
-  const favouriteIds = useMemo(() => new Set(tracks.filter((t) => !!t.favouritedAt).map((t) => t.id)), [tracks]);
-  const navigate = useUI((s) => s.navigate);
-
-  const greeting = getGreeting();
-  const rawTopTrack = recentlyPlayed[0]?.track ?? tracks[0];
-  const topTrack = rawTopTrack ? (useLibrary.getState().byId[rawTopTrack.id] ?? rawTopTrack) : undefined;
-
-  const mixTracks = useMemo(() => {
-    if (tracks.length === 0) return [];
-    const recentTracks = recentlyPlayed.map((e) => e.track);
-    const recs = getRecommendations(tracks, playCounts, recentTracks, playlists, favouriteIds, 25, Date.now());
-    return recs.map((r) => r.track);
-  }, [tracks, playCounts, recentlyPlayed, playlists, favouriteIds]);
-
-  return (
-    <div style={{ padding: '0 16px 16px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-        <div>
-          <h2 style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.5, marginBottom: 4 }}>
-            {greeting}
-          </h2>
-          <p style={{ fontSize: 15, color: 'var(--label-secondary)' }}>
-            What would you like to hear?
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="icon-btn" style={{ width: 40, height: 40 }} aria-label="Search" onClick={() => navigate({ type: 'search' })}>
-            <MagnifyingGlassIcon size={20} />
-          </button>
-          <button className="icon-btn" style={{ width: 40, height: 40 }} aria-label="Settings" onClick={() => navigate({ type: 'settings' })}>
-            <GearIcon size={20} />
-          </button>
-        </div>
-      </div>
-
-      {topTrack && (
-        <button
-          className="hero-mix-card"
-          onClick={() => {
-            const queue = mixTracks.length > 0 ? mixTracks : [topTrack];
-            playTracks(queue, 0);
-            useUI.getState().openNowPlaying();
-          }}
-          style={{
-            position: 'relative',
-            borderRadius: 24,
-            overflow: 'hidden',
-            background: 'linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #000))',
-            padding: 20,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-            minHeight: 180,
-          }}
-        >
-          <div style={{ position: 'absolute', inset: 0, zIndex: 0 }}>
-              <Artwork
-                src={topTrack.artwork}
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'cover',
-                  opacity: 0.4,
-                  filter: 'blur(24px) saturate(1.4)',
-                }}
-              placeholderSize={80}
-              alt=""
-            />
-          </div>
-          <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="hero-mix-badge">
-                <SparklesIcon size={14} /> Made For You
-              </span>
-              <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.7)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                Your Favorites Mix
-              </span>
-            </div>
-            <h3 style={{ fontSize: 22, fontWeight: 800, color: '#fff', margin: 0, letterSpacing: -0.3 }}>
-              {topTrack.title}
-            </h3>
-            <p style={{ fontSize: 14, color: 'rgba(255,255,255,0.8)', margin: 0 }}>
-              {topTrack.artist} · Updated today · {topTrack.album || 'Mixed'}
-            </p>
-            <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
-              <span
-                className="pill-btn primary"
-                style={{ padding: '10px 20px', fontSize: 15, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const queue = mixTracks.length > 0 ? mixTracks : [topTrack];
-                  playTracks(queue, 0);
-                  useUI.getState().openNowPlaying();
-                }}
-              >
-                <PlayIcon size={18} /> Play
-              </span>
-              <span
-                className="pill-btn"
-                style={{ padding: '10px 20px', fontSize: 15, display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,0.2)', color: '#fff', cursor: 'pointer' }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const queue = mixTracks.length > 0 ? mixTracks : [topTrack];
-                  playTracks(queue, Math.floor(Math.random() * queue.length), 'Shuffle');
-                  useUI.getState().openNowPlaying();
-                }}
-              >
-                <ShuffleIcon size={16} /> Shuffle
-              </span>
-            </div>
-          </div>
-        </button>
-      )}
-    </div>
-  );
-}
-
 // Smart Mix Card for Made For You section
 interface MixCardProps {
   title: string;
@@ -538,25 +426,29 @@ export function MadeForYouSection(): JSX.Element | null {
   const favouriteIds = useMemo(() => new Set(tracks.filter((t) => !!t.favouritedAt).map((t) => t.id)), [tracks]);
 
   const [recs, setRecs] = useState<Recommendation[]>([]);
+  const requestRef = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     const recentTracks = recentlyPlayed.map((e) => e.track);
-    try {
-      const results = await getSmartRecommendations(
-        tracks, playCounts, recentTracks, playlists, favouriteIds, 10
-      );
-      setRecs(results);
-    } catch {
-      const results = getRecommendations(tracks, playCounts, recentTracks, playlists, favouriteIds, 10, Date.now());
-      setRecs(results);
-    }
+    // Immediate heuristic picks; semantic refinement never blocks the cards.
+    const heuristic = getRecommendations(tracks, playCounts, recentTracks, playlists, favouriteIds, 10, Date.now());
+    setRecs(heuristic);
+    const req = ++requestRef.current;
+    void getSmartRecommendations(tracks, playCounts, recentTracks, playlists, favouriteIds, 10, Date.now())
+      .then((results) => {
+        if (requestRef.current !== req || results.length === 0) return;
+        setRecs(results);
+      })
+      .catch(() => {
+        /* heuristic picks already visible */
+      });
   }, [tracks, playCounts, recentlyPlayed, playlists, favouriteIds]);
 
   useEffect(() => {
     if (tracks.length > 0 && recs.length === 0) {
       refresh();
     }
-  }, [tracks.length, refresh]);
+  }, [tracks.length, recs.length, refresh]);
 
   if (tracks.length === 0) return null;
 

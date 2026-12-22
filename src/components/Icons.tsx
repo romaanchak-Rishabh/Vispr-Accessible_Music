@@ -328,3 +328,23 @@ export const ShareIcon = ({ size }: IconProps) => (
     />
   </S>
 );
+
+export const TrashIcon = ({ size }: IconProps) => (
+  <S size={size}>
+    <path d="M4 7h16M9 7V4.8h6V7M6.5 7l.8 12.2h9.4L17.5 7M10 10.5v5M14 10.5v5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </S>
+);
+
+export const LockIcon = ({ size }: IconProps) => (
+  <S size={size}>
+    <rect x="5" y="10.5" width="14" height="10" rx="2.4" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    <circle cx="12" cy="15.5" r="1.4" fill="currentColor" />
+  </S>
+);
+
+export const CloseIcon = ({ size }: IconProps) => (
+  <S size={size}>
+    <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+  </S>
+);

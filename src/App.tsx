@@ -13,6 +13,8 @@ import type { Track } from './types';
 import { TabBar } from './components/TabBar';
 import { MiniPlayer } from './components/MiniPlayer';
 import { NowPlayingSheet } from './components/NowPlayingSheet';
+import { lazy, Suspense } from 'react';
+const DjMode = lazy(() => import('./components/DjMode').then((m) => ({ default: m.DjMode })));
 import { QueueSheet } from './components/QueueSheet';
 import { ActionSheet } from './components/ActionSheet';
 import { Sidebar } from './components/Sidebar';
@@ -257,6 +259,8 @@ export default function App(): JSX.Element {
           </div>
         </div>
         <QueueSheet />
+        <NowPlayingSheet />
+        <Suspense fallback={null}><DjMode /></Suspense>
         <ActionSheet />
         <BatchBar />
         <Toast />
@@ -294,6 +298,7 @@ export default function App(): JSX.Element {
       )}
 
       <NowPlayingSheet />
+      <Suspense fallback={null}><DjMode /></Suspense>
       <QueueSheet />
       <ActionSheet />
       <BatchBar />

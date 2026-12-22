@@ -21,6 +21,7 @@ interface UIState {
   pageStack: Page[];
   showNowPlaying: boolean;
   showQueue: boolean;
+  djOpen: boolean;
   actionSheetTrackId: string | null;
   installBannerDismissed: boolean;
   toast: { msg: string; nonce: number } | null;
@@ -33,6 +34,8 @@ interface UIState {
   goBack: () => void;
   openNowPlaying: () => void;
   closeNowPlaying: () => void;
+  openDj: () => void;
+  closeDj: () => void;
   toggleQueue: () => void;
   setActionSheet: (trackId: string | null) => void;
   dismissInstall: () => void;
@@ -47,6 +50,7 @@ export const useUI = create<UIState>((set, get) => ({
   pageStack: [{ type: 'listen' }],
   showNowPlaying: false,
   showQueue: false,
+  djOpen: false,
   actionSheetTrackId: null,
   installBannerDismissed: false,
   toast: null,
@@ -98,6 +102,8 @@ export const useUI = create<UIState>((set, get) => ({
 
   openNowPlaying: () => set({ showNowPlaying: true }),
   closeNowPlaying: () => set({ showNowPlaying: false }),
+  openDj: () => set({ djOpen: true, showNowPlaying: false }),
+  closeDj: () => set({ djOpen: false }),
   toggleQueue: () => set((s) => ({ showQueue: !s.showQueue })),
   setActionSheet: (trackId) => set({ actionSheetTrackId: trackId }),
   dismissInstall: () => set({ installBannerDismissed: true }),
