@@ -45,6 +45,9 @@ export function useAudioEngine(): void {
     const pendingRetries: ReturnType<typeof setTimeout>[] = [];
     const safePlay = (a: HTMLAudioElement): void => {
       const attempt = (n: number): void => {
+        if (!a.src) return;
+        if (!usePlayer.getState().isPlaying) return;
+        if (a !== els[cur] && !(fading && a === els[cur === 0 ? 1 : 0])) return;
         a.play().catch(() => {
           if (n < 5) {
             const t = setTimeout(() => attempt(n + 1), 500 * (n + 1));
@@ -102,6 +105,10 @@ export function useAudioEngine(): void {
     // set this flag so onTimeUpdate/onEnded skip the end-of-track logic on
     // the element that was just made active.
     let justAdvanced = false;
+    // Track id for which we already triggered end-of-track advancing, so a
+    // stale/duplicate ended or timeupdate event can't skip the next track or
+    // leave the player stuck. Reset when a seek or track load happens.
+    let endHandledFor: string | null = null;
 
     const revokeSlot = (slot: number): void => {
       if (urls[slot]) {
@@ -169,10 +176,27 @@ export function useAudioEngine(): void {
       syncPositionState();
     };
 
+    const handleTrackEnd = (a: HTMLAudioElement, fromEnded: boolean): boolean => {
+      if (a !== els[cur]) return false;
+      if (fading) return false;
+      if (fromEnded && justAdvanced) return false;
+      const st = usePlayer.getState();
+      const currentId = st.queue[st.index]?.id ?? null;
+      if (!currentId || !st.isPlaying) return false;
+      // Ignore a late ended/timeupdate event from the track we already left.
+      if (loadedFor[cur] !== currentId) return false;
+      if (endHandledFor === currentId) return false;
+      endHandledFor = currentId;
+      a.pause();
+      st.next(true);
+      return true;
+    };
+
     const onEnded = (e: Event): void => {
-      if ((e.currentTarget as HTMLAudioElement) !== els[cur]) return;
-      if (justAdvanced) return;
-      usePlayer.getState().next(true);
+      const a = e.currentTarget as HTMLAudioElement;
+      if (a !== els[cur]) return;
+      if (!a.ended) return;
+      handleTrackEnd(a, true);
     };
 
     const onTimeUpdate = (e: Event): void => {
@@ -207,10 +231,12 @@ export function useAudioEngine(): void {
           if (a.currentTime >= dur - 0.15 && a.currentTime < dur) {
             a.currentTime = dur;
           } else if (a.currentTime >= dur && !fading) {
-            st.setCurrentTime(dur);
-            a.pause();
-            st.next(true);
-            return;
+            const currentId = st.queue[st.index]?.id ?? null;
+            const atEnd = currentId && loadedFor[cur] === currentId;
+            if (handleTrackEnd(a, false)) {
+              st.setCurrentTime(dur);
+            }
+            if (atEnd) return;
           }
         }
         const t = dur > 0 ? Math.min(a.currentTime, dur) : a.currentTime;
@@ -221,11 +247,16 @@ export function useAudioEngine(): void {
     };
 
     const onError = (e: Event): void => {
-      if ((e.currentTarget as HTMLAudioElement) !== els[cur]) return;
-      const a = els[cur];
+      const a = e.currentTarget as HTMLAudioElement;
+      if (a !== els[cur]) return;
+      const failedId = loadedFor[cur];
       console.warn('[audio] media error:', a.error?.code, a.error?.message);
-      const st = usePlayer.getState();
-      if (st.isPlaying) setTimeout(() => st.next(false), 300);
+      setTimeout(() => {
+        const st = usePlayer.getState();
+        if (!st.isPlaying) return;
+        if ((st.queue[st.index]?.id ?? null) !== failedId) return;
+        st.next(false);
+      }, 300);
     };
 
     const onPlaying = (): void => {
@@ -334,6 +365,7 @@ export function useAudioEngine(): void {
     // -- Playback check --
 
     const checking = { busy: false, rerun: false };
+    const resolveRetries = new Map<string, number>();
     const check = async (): Promise<void> => {
       if (checking.busy) { checking.rerun = true; return; }
       checking.busy = true;
@@ -356,7 +388,10 @@ export function useAudioEngine(): void {
         // apply pending seek
         if (st.seekTo && st.seekTo.nonce !== lastNonce) {
           lastNonce = st.seekTo.nonce;
-          if (isFinite(st.seekTo.time)) els[cur].currentTime = st.seekTo.time;
+          endHandledFor = null;
+          if (isFinite(st.seekTo.time)) {
+            try { els[cur].currentTime = st.seekTo.time; } catch { /* not loaded yet */ }
+          }
           usePlayer.setState({ currentTime: st.seekTo?.time ?? st.currentTime, seekTo: null });
           return;
         }
@@ -374,26 +409,44 @@ export function useAudioEngine(): void {
             urls[cur] = URL.createObjectURL(file);
             els[cur].src = urls[cur]!;
             loadedFor[cur] = trackId;
+            endHandledFor = null;
+            resolveRetries.delete(track.id);
             registerMediaSession(track);
             usePlayer.getState().setDuration(track.duration || 0);
             els[cur].load();
           } else if (!file) {
             console.warn('[audio] could not resolve file for track:', track.id, track.title);
+            const attempts = (resolveRetries.get(track.id) ?? 0) + 1;
+            resolveRetries.set(track.id, attempts);
+            if (attempts <= 3) {
+              setTimeout(() => { void check(); }, 800 * attempts);
+            }
           }
         }
 
-        const playState = st.isPlaying && !!track;
-        if (playState !== lastPlaying || (trackId !== lastQueueId && track)) {
+        const nowSt = usePlayer.getState();
+        const nowTrack = nowSt.queue[nowSt.index];
+        const nowId = nowTrack?.id ?? null;
+        const playState = nowSt.isPlaying && !!nowTrack;
+        if (playState !== lastPlaying || (nowId !== lastQueueId && nowTrack)) {
           lastPlaying = playState;
-          lastQueueId = trackId;
+          lastQueueId = nowId;
           if (playState) {
-            applyVol(st.volume);
+            applyVol(nowSt.volume);
             clearPendingRetries();
             safePlay(els[cur]);
           } else {
             clearPendingRetries();
             els[cur].pause();
           }
+        }
+
+        // Recovery: state says playing but the active element is paused (e.g.
+        // repeat-one restart, play() aborted by load(), or browser paused it).
+        if (playState && !fading && loadedFor[cur] === nowId && els[cur].paused) {
+          applyVol(nowSt.volume);
+          clearPendingRetries();
+          safePlay(els[cur]);
         }
 
         if ('mediaSession' in navigator) {
@@ -405,6 +458,30 @@ export function useAudioEngine(): void {
     };
 
     void check();
+
+    // Watchdog: recover from missed ended events or a paused element while
+    // player state still says playing (auto-advance stalls).
+    let lastKick = 0;
+    const watchdog = setInterval(() => {
+      const st = usePlayer.getState();
+      if (!st.isPlaying || fading) return;
+      const track = st.queue[st.index];
+      const trackId = track?.id ?? null;
+      if (!track || !trackId || loadedFor[cur] !== trackId) return;
+      const a = els[cur];
+      if (a.ended) {
+        handleTrackEnd(a, false);
+        return;
+      }
+      if (a.paused) {
+        const now = Date.now();
+        if (now - lastKick < 1500) return;
+        lastKick = now;
+        applyVol(st.volume);
+        clearPendingRetries();
+        safePlay(a);
+      }
+    }, 1000);
 
     const unsub = usePlayer.subscribe((state, prev) => {
       if (state.volume !== prev.volume && !fading) applyVol(state.volume);
@@ -442,6 +519,7 @@ export function useAudioEngine(): void {
     return () => {
       flushListenTime();
       clearInterval(listenFlushInterval);
+      clearInterval(watchdog);
       unsub();
       abortFade();
       clearPendingRetries();
