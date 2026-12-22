@@ -23,6 +23,8 @@ export interface Track {
   language?: string;
   tags?: string[];
   songType?: string;
+  catalogHookStartSec?: number;
+  catalogHookEndSec?: number;
 }
 
 export type SongType = '' | 'mashup' | 'remix' | 'lofi' | 'live' | 'acoustic' | 'unplugged' | 'cover' | 'original';

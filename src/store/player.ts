@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Track, HistoryEntry } from '../types';
 import { useUI } from './ui';
+import { PLAYBACK_MODE_ORDER, type PlaybackMode } from '../lib/audioAnalysis';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -32,6 +33,11 @@ interface PlayerState {
   firstPlayedAt: Record<string, number>;
   monthlyPlays: Record<string, MonthlyBucket>;
   monthlyListenTime: Record<string, MonthlyBucket>;
+  /** Per-track playback mode choices; persisted so they are reversible across sessions. */
+  playbackModes: Record<string, PlaybackMode>;
+  /** Increments when local audio analysis completes so the engine/UI can react. */
+  analysisVersion: number;
+  playbackError: string | null;
 
   playTracks: (tracks: Track[], startIndex?: number, contextName?: string) => void;
   playTrackNext: (track: Track) => void;
@@ -54,6 +60,10 @@ interface PlayerState {
   moveInQueue: (from: number, to: number) => void;
   clearUpNext: () => void;
   addListenSeconds: (trackId: string, seconds: number) => void;
+  setPlaybackMode: (trackId: string, mode: PlaybackMode) => void;
+  cyclePlaybackMode: (trackId: string) => void;
+  bumpAnalysis: () => void;
+  setPlaybackError: (message: string | null) => void;
 }
 
 function shuffleArray<T>(arr: T[]): T[] {
@@ -87,6 +97,9 @@ export const usePlayer = create<PlayerState>()(
       firstPlayedAt: {},
       monthlyPlays: {},
       monthlyListenTime: {},
+      playbackModes: {},
+      analysisVersion: 0,
+      playbackError: null,
 
       playTracks: (tracks, startIndex = 0, contextName = undefined) => {
         if (tracks.length === 0) return;
@@ -99,6 +112,7 @@ export const usePlayer = create<PlayerState>()(
           currentTime: 0,
           duration: 0,
           contextName: contextName ?? null,
+          playbackError: null,
           seekTo: { time: 0, nonce: Date.now() }
         });
         recordPlay(set, get, startTrack);
@@ -131,7 +145,7 @@ export const usePlayer = create<PlayerState>()(
         set(update);
       },
 
-      togglePlay: () => set((s) => ({ isPlaying: !s.isPlaying && s.queue.length > 0 })),
+      togglePlay: () => set((s) => ({ isPlaying: !s.isPlaying && s.queue.length > 0, playbackError: s.isPlaying ? s.playbackError : null })),
       pause: () => set({ isPlaying: false }),
       resume: () => set((s) => ({ isPlaying: s.queue.length > 0 })),
 
@@ -267,6 +281,20 @@ export const usePlayer = create<PlayerState>()(
         set({ queue: queue.slice(0, index + 1) });
       },
 
+      setPlaybackMode: (trackId, mode) =>
+        set((s) => ({ playbackModes: { ...s.playbackModes, [trackId]: mode } })),
+
+      cyclePlaybackMode: (trackId) => {
+        const current = get().playbackModes[trackId] ?? 'full';
+        const idx = PLAYBACK_MODE_ORDER.indexOf(current);
+        const next = PLAYBACK_MODE_ORDER[(idx + 1) % PLAYBACK_MODE_ORDER.length];
+        set((s) => ({ playbackModes: { ...s.playbackModes, [trackId]: next } }));
+      },
+
+      bumpAnalysis: () => set((s) => ({ analysisVersion: s.analysisVersion + 1 })),
+
+      setPlaybackError: (playbackError) => set({ playbackError }),
+
       addListenSeconds: (trackId, seconds) => {
         if (!trackId || seconds <= 0) return;
         const { listenTime, totalListeningTime, firstPlayedAt, monthlyListenTime } = get();
@@ -299,7 +327,8 @@ export const usePlayer = create<PlayerState>()(
         totalListeningTime: s.totalListeningTime,
         firstPlayedAt: s.firstPlayedAt,
         monthlyPlays: s.monthlyPlays,
-        monthlyListenTime: s.monthlyListenTime
+        monthlyListenTime: s.monthlyListenTime,
+        playbackModes: s.playbackModes
       })
     }
   )

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { usePlayer } from '../store/player';
 import { useLibrary } from '../store/library';
 import type { Track } from '../types';
+import { getPlaybackWindow, type PlaybackMode } from '../lib/audioAnalysis';
 
 const FADE_MS = 2000;
 
@@ -109,6 +110,23 @@ export function useAudioEngine(): void {
     // stale/duplicate ended or timeupdate event can't skip the next track or
     // leave the player stuck. Reset when a seek or track load happens.
     let endHandledFor: string | null = null;
+    // Start offsets (hook mode) waiting for the element's metadata.
+    const pendingStart: (number | null)[] = [null, null];
+    let lastModeSignature = '';
+
+    const modeFor = (trackId: string): PlaybackMode => usePlayer.getState().playbackModes[trackId] ?? 'full';
+    const windowFor = (trackId: string) => getPlaybackWindow(trackId, modeFor(trackId));
+
+    const applyPendingStart = (a: HTMLAudioElement, slot: number): void => {
+      const target = pendingStart[slot];
+      if (target == null) return;
+      if (a.readyState < 1) return;
+      try {
+        if (target > 0) a.currentTime = target;
+      } catch { /* metadata not ready yet */ }
+      pendingStart[slot] = null;
+      if (slot === cur) usePlayer.getState().setCurrentTime(target);
+    };
 
     const revokeSlot = (slot: number): void => {
       if (urls[slot]) {
@@ -162,7 +180,10 @@ export function useAudioEngine(): void {
     // -- Event handlers (registered as named references so they can be removed) --
 
     const onLoadedMeta = (e: Event): void => {
-      if ((e.currentTarget as HTMLAudioElement) !== els[cur]) return;
+      const el = e.currentTarget as HTMLAudioElement;
+      const slot = el === els[0] ? 0 : 1;
+      applyPendingStart(el, slot);
+      if (el !== els[cur]) return;
       usePlayer.getState().setDuration(durationFor(els[cur]));
       syncPositionState();
       // Clear the duration fallback timeout for this element
@@ -171,7 +192,10 @@ export function useAudioEngine(): void {
     };
 
     const onLoaded = (e: Event): void => {
-      if ((e.currentTarget as HTMLAudioElement) !== els[cur]) return;
+      const el = e.currentTarget as HTMLAudioElement;
+      const slot = el === els[0] ? 0 : 1;
+      applyPendingStart(el, slot);
+      if (el !== els[cur]) return;
       usePlayer.getState().setDuration(durationFor(els[cur]));
       syncPositionState();
     };
@@ -227,14 +251,31 @@ export function useAudioEngine(): void {
 
       if (!st.seekTo) {
         const dur = durationFor(a);
-        if (dur > 0) {
-          if (a.currentTime >= dur - 0.15 && a.currentTime < dur) {
-            a.currentTime = dur;
-          } else if (a.currentTime >= dur && !fading) {
+        const activeId = st.queue[st.index]?.id ?? null;
+        const mode = activeId ? modeFor(activeId) : 'full';
+        const win = activeId ? windowFor(activeId) : { start: 0, end: null, fallback: false, analysis: null };
+
+        // Skip-silence: jump over locally detected silent gaps (non-destructive).
+        if (mode === 'skip-silence' && win.analysis) {
+          const region = win.analysis.silences.find((r) => a.currentTime >= r.start - 0.02 && a.currentTime < r.end - 0.08);
+          if (region) {
+            try { a.currentTime = region.end; } catch { /* ignore */ }
+            lastListenTime = region.end;
+            st.setCurrentTime(Math.min(region.end, dur || region.end));
+            return;
+          }
+        }
+
+        // Hook mode / skip-silence may define an earlier end boundary than the file.
+        const endAt = win.end != null && win.end > 0 ? Math.min(dur > 0 ? dur : win.end, win.end) : dur;
+        if (endAt > 0) {
+          if (a.currentTime >= endAt - 0.15 && a.currentTime < endAt) {
+            try { a.currentTime = endAt; } catch { /* ignore */ }
+          } else if (a.currentTime >= endAt && !fading) {
             const currentId = st.queue[st.index]?.id ?? null;
             const atEnd = currentId && loadedFor[cur] === currentId;
             if (handleTrackEnd(a, false)) {
-              st.setCurrentTime(dur);
+              st.setCurrentTime(endAt);
             }
             if (atEnd) return;
           }
@@ -251,12 +292,10 @@ export function useAudioEngine(): void {
       if (a !== els[cur]) return;
       const failedId = loadedFor[cur];
       console.warn('[audio] media error:', a.error?.code, a.error?.message);
-      setTimeout(() => {
-        const st = usePlayer.getState();
-        if (!st.isPlaying) return;
-        if ((st.queue[st.index]?.id ?? null) !== failedId) return;
-        st.next(false);
-      }, 300);
+      const st = usePlayer.getState();
+      if ((st.queue[st.index]?.id ?? null) !== failedId) return;
+      st.setPlaybackError('This track could not be played. The file may be missing or in an unsupported format.');
+      st.pause();
     };
 
     const onPlaying = (): void => {
@@ -309,7 +348,10 @@ export function useAudioEngine(): void {
         loadedFor[slot] = nextTrack.id;
         registerMediaSession(nextTrack);
         usePlayer.getState().setDuration(nextTrack.duration || 0);
+        const nextWindow = windowFor(nextTrack.id);
+        pendingStart[slot] = nextWindow.start > 0 ? nextWindow.start : null;
         other.load();
+        applyPendingStart(other, slot);
         safePlay(other);
       } catch {
         console.warn('[audio] crossfade start failed');
@@ -352,7 +394,10 @@ export function useAudioEngine(): void {
       if (!st.crossfade || !st.isPlaying || st.repeat === 'one') return;
       const dur = durationFor(a);
       if (!dur) return;
-      const remaining = dur - a.currentTime;
+      const currentId = st.queue[st.index]?.id;
+      const curWindow = currentId ? windowFor(currentId) : null;
+      const endAt = curWindow?.end != null && curWindow.end > 0 ? Math.min(dur, curWindow.end) : dur;
+      const remaining = endAt - a.currentTime;
       if (remaining > FADE_MS / 1000 + 0.15 || dur < (FADE_MS * 2.5) / 1000) return;
       const hasNext = st.index < st.queue.length - 1 || st.repeat === 'all';
       if (!hasNext) return;
@@ -399,12 +444,24 @@ export function useAudioEngine(): void {
         const track = st.queue[st.index];
         const trackId = track?.id ?? null;
 
+        // When mode/analysis changes for the currently loaded track, nudge to the
+        // mode start only if we're still near the start (don't fight manual seeks).
+        if (track && trackId && loadedFor[cur] === trackId && !fading) {
+          const mode = st.playbackModes[track.id] ?? 'full';
+          const a = els[cur];
+          const range = windowFor(track.id);
+          if (mode !== 'full' && range.start > 0 && a.currentTime < Math.min(10, range.start) + 0.5) {
+            try { if (Math.abs(a.currentTime - range.start) > 0.75) a.currentTime = range.start; } catch { /* */ }
+          }
+        }
+
         if (trackId !== loadedFor[cur] && track) {
           const file = await useLibrary.getState().resolveFile(track.id);
           // Re-read state — track may have changed during await
           const freshSt = usePlayer.getState();
           if (freshSt.queue[freshSt.index]?.id !== trackId) return;
           if (file && !fading) {
+            usePlayer.getState().setPlaybackError(null);
             revokeSlot(cur);
             urls[cur] = URL.createObjectURL(file);
             els[cur].src = urls[cur]!;
@@ -413,13 +470,19 @@ export function useAudioEngine(): void {
             resolveRetries.delete(track.id);
             registerMediaSession(track);
             usePlayer.getState().setDuration(track.duration || 0);
+            const trackWindow = windowFor(trackId);
+            pendingStart[cur] = trackWindow.start > 0 ? trackWindow.start : null;
             els[cur].load();
+            applyPendingStart(els[cur], cur);
           } else if (!file) {
             console.warn('[audio] could not resolve file for track:', track.id, track.title);
             const attempts = (resolveRetries.get(track.id) ?? 0) + 1;
             resolveRetries.set(track.id, attempts);
             if (attempts <= 3) {
               setTimeout(() => { void check(); }, 800 * attempts);
+            } else {
+              usePlayer.getState().setPlaybackError('Audio file not found. Reconnect the music folder or import the track again.');
+              usePlayer.getState().pause();
             }
           }
         }
@@ -427,6 +490,26 @@ export function useAudioEngine(): void {
         const nowSt = usePlayer.getState();
         const nowTrack = nowSt.queue[nowSt.index];
         const nowId = nowTrack?.id ?? null;
+
+        // React to playback-mode or local-analysis updates without reloading.
+        const modeSignature = nowId
+          ? `${nowId}:${nowSt.playbackModes[nowId] ?? 'full'}:${nowSt.analysisVersion}`
+          : '';
+        if (modeSignature !== lastModeSignature) {
+          lastModeSignature = modeSignature;
+          if (nowId && nowTrack && loadedFor[cur] === nowId && !fading) {
+            const w = windowFor(nowId);
+            if (w.end != null && w.start > 0) {
+              const at = els[cur].currentTime;
+              if (at < w.start - 0.4 || at >= w.end - 0.25) {
+                try { els[cur].currentTime = w.start; } catch { /* ignore */ }
+                nowSt.setCurrentTime(w.start);
+                lastListenTime = w.start;
+              }
+            }
+          }
+        }
+
         const playState = nowSt.isPlaying && !!nowTrack;
         if (playState !== lastPlaying || (nowId !== lastQueueId && nowTrack)) {
           lastPlaying = playState;
@@ -489,7 +572,9 @@ export function useAudioEngine(): void {
         state.queue !== prev.queue ||
         state.index !== prev.index ||
         state.isPlaying !== prev.isPlaying ||
-        state.seekTo?.nonce !== prev.seekTo?.nonce;
+        state.seekTo?.nonce !== prev.seekTo?.nonce ||
+        state.playbackModes !== prev.playbackModes ||
+        state.analysisVersion !== prev.analysisVersion;
       if (significant) void check();
     });
 
