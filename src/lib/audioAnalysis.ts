@@ -431,3 +431,25 @@ export function isAnalysisPending(trackId: string): boolean {
   hydrate();
   return pending.has(trackId);
 }
+
+
+export function hasCachedAnalysis(trackId: string): boolean {
+  return cache.has(trackId);
+}
+
+export async function analyzeTracksBatch(trackIds: string[], onProgress?: (done: number, total: number, label: string) => void): Promise<{ done: number; failed: number }>{
+  const total = trackIds.length;
+  let done = 0; let failed = 0;
+  for (const id of trackIds) {
+    const t = useLibrary.getState().byId[id];
+    if (!t) { done++; continue; }
+    onProgress?.(done, total, t.title);
+    try {
+      const res = await analyzeTrack(t);
+      if (!res) failed++;
+    } catch { failed++; }
+    done++;
+    onProgress?.(done, total, t.title);
+  }
+  return { done, failed };
+}
