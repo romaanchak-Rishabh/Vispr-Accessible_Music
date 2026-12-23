@@ -25,6 +25,8 @@ from _security import (
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta"
 TIMEOUT_SEC = 12
+GENERATE_TIMEOUT_SEC = 8
+GENERATE_BUDGET_SEC = 20
 MODEL_CACHE_TTL_SEC = 3600
 MAX_TITLE = 300
 MAX_UPLOADER = 200
@@ -36,10 +38,10 @@ MAX_TAG_LEN = 60
 # that are no longer offered are simply skipped; the live model list is always
 # consulted first so the integration keeps working across Gemini releases.
 PREFERRED_MODELS = (
-    "gemini-3.8-flash",
-    "gemini-3.8-flash-lite",
     "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.8-flash-lite",
     "gemini-3.1-flash",
     "gemini-3.1-flash-lite",
     "gemini-3-flash",
@@ -51,6 +53,16 @@ PREFERRED_MODELS = (
 
 _MODEL_CACHE: dict[str, tuple[float, list[str]]] = {}
 _MODEL_LOCK = threading.Lock()
+_MODEL_HEALTH: dict[str, float] = {}
+_MODEL_HEALTH_TTL_SEC = 300
+
+
+def _order_models(models: list[str]) -> list[str]:
+    """Try recently failing/overloaded models after healthy ones for a short window."""
+    now = time.time()
+    healthy = [m for m in models if _MODEL_HEALTH.get(m, 0) <= now]
+    cooling = [m for m in models if _MODEL_HEALTH.get(m, 0) > now]
+    return healthy + cooling
 
 SYSTEM_PROMPT = """You are a music metadata expert. Given a song title and any available context (artist, description, YouTube tags, etc.), return a JSON object with:
 
@@ -297,7 +309,16 @@ def _call_gemini(title: str, uploader: str, description: str, tags: list[str]) -
 
     last_status = 502
     last_error = "AI metadata request failed."
-    for model in models[:3]:
+    saw_overloaded = False
+    saw_timeout = False
+    deadline = time.time() + GENERATE_BUDGET_SEC
+    for model in _order_models(models)[:4]:
+        remaining = deadline - time.time()
+        if remaining < 1:
+            saw_timeout = True
+            last_status = 504
+            last_error = "AI metadata request timed out or failed."
+            break
         req = urllib.request.Request(
             f"{API_BASE}/models/{model}:generateContent",
             data=data,
@@ -305,11 +326,12 @@ def _call_gemini(title: str, uploader: str, description: str, tags: list[str]) -
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_SEC) as resp:
+            with urllib.request.urlopen(req, timeout=min(GENERATE_TIMEOUT_SEC, remaining)) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             # Never leak provider bodies or the key. Retry another discovered
-            # model only when the model itself is unavailable/unsupported.
+            # model only when the model itself is unavailable/unsupported or
+            # the provider is temporarily overloaded.
             try:
                 detail = e.read().decode("utf-8", errors="ignore").lower()
             except Exception:
@@ -319,18 +341,36 @@ def _call_gemini(title: str, uploader: str, description: str, tags: list[str]) -
             if e.code in (401, 403):
                 return 502, {"error": "AI metadata service credentials were rejected by the provider."}
             if e.code == 404 or (e.code == 400 and ("model" in detail or "not found" in detail)):
+                _MODEL_HEALTH[model] = time.time() + _MODEL_HEALTH_TTL_SEC
                 last_status = 502
                 last_error = "AI metadata service model is unavailable."
                 continue
+            if e.code in (500, 502, 503, 504):
+                _MODEL_HEALTH[model] = time.time() + _MODEL_HEALTH_TTL_SEC
+                if e.code == 503:
+                    saw_overloaded = True
+                    last_status = 503
+                    last_error = "AI metadata service is temporarily unavailable. Try again in a moment."
+                elif not saw_overloaded:
+                    last_status = 502
+                    last_error = "AI metadata request failed."
+                continue
             return 502, {"error": "AI metadata request failed."}
         except Exception:
-            return 504, {"error": "AI metadata request timed out or failed."}
+            _MODEL_HEALTH[model] = time.time() + _MODEL_HEALTH_TTL_SEC
+            saw_timeout = True
+            last_status = 504
+            last_error = "AI metadata request timed out or failed."
+            continue
 
         meta, parse_error = _parse_provider_response(payload)
         if meta is None:
             return 502, {"error": parse_error or "AI metadata response was not usable."}
+        _MODEL_HEALTH.pop(model, None)
         return 200, {"meta": meta}
 
+    if saw_overloaded and not saw_timeout:
+        return 503, {"error": "AI metadata service is temporarily unavailable. Try again in a moment."}
     return last_status, {"error": last_error}
 
 
