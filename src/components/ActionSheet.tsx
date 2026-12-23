@@ -11,7 +11,7 @@ import { formatArtist, SONG_TYPE_OPTIONS, type SongType } from '../types';
 import { GENRE_OPTIONS, YEAR_OPTIONS, yearToEraValue, eraToDisplayValue, eraToYear } from '../lib/tags';
 import { shareTracks } from '../lib/share';
 
-import { fetchGeminiMetadata, mapGeminiGenres } from '../lib/geminiMetadata';
+import { requestGeminiMetadata, mapGeminiGenres } from '../lib/geminiMetadata';
 
 export function ActionSheet(): JSX.Element | null {
   const trackId = useUI((s) => s.actionSheetTrackId);
@@ -128,9 +128,10 @@ export function ActionSheet(): JSX.Element | null {
   const rescanMetadata = async (): Promise<void> => {
     setRescanning(true);
     try {
-      const meta = await fetchGeminiMetadata(track.title, track.artist, undefined, undefined);
+      const result = await requestGeminiMetadata(track.title, track.artist, undefined, undefined);
+      const meta = result.meta;
       if (!meta) {
-        useUI.getState().showToast('AI metadata unavailable');
+        useUI.getState().showToast(result.error ?? 'AI metadata unavailable');
         return;
       }
       const genreMapped = mapGeminiGenres(meta.genres);
@@ -148,8 +149,8 @@ export function ActionSheet(): JSX.Element | null {
         tags: meta.tags.length > 0 ? meta.tags : track.tags,
       });
       useUI.getState().showToast('Metadata updated via AI');
-    } catch {
-      useUI.getState().showToast('Rescan failed');
+    } catch (err) {
+      useUI.getState().showToast(err instanceof Error ? `Rescan failed: ${err.message}` : 'Rescan failed');
     } finally {
       setRescanning(false);
     }

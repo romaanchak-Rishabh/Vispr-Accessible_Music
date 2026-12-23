@@ -4,13 +4,21 @@ import { useLibrary } from '../store/library';
 import { useSettings } from '../store/settings';
 import { isYouTubeUrl, resolveViaYtDlp } from '../lib/ytdlp';
 import type { YtItem } from '../lib/ytdlp';
-import { FolderIcon, SpinnerIcon, ChevronRightIcon, MusicNoteIcon } from './Icons';
+import { FolderIcon, SpinnerIcon, ChevronRightIcon, ChevronDownIcon, MusicNoteIcon } from './Icons';
 import { ImportConfirmSheet } from './ImportConfirmSheet';
 import type { ImportOverrides } from './ImportConfirmSheet';
 import { ManualImportSheet } from './ManualImportSheet';
 import { PostImportSheet } from './PostImportSheet';
 
-export function ImportBar(): JSX.Element {
+export function ImportBar({
+  compact = false,
+  onPasteShare,
+  onReceiveShare,
+}: {
+  compact?: boolean;
+  onPasteShare?: () => void;
+  onReceiveShare?: () => void;
+}): JSX.Element {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusText, setStatusText] = useState<string | null>(null);
@@ -132,12 +140,12 @@ export function ImportBar(): JSX.Element {
   };
 
   return (
-    <div style={{ padding: '0 16px 14px' }}>
-      <div style={{ display: 'flex', gap: 8 }}>
+    <div className={`import-bar${compact ? ' import-bar-compact' : ''}`}>
+      <div className="import-bar-row">
         <input
-          className="search-input"
-          style={{ paddingLeft: 12 }}
-          placeholder="Audio file link or YouTube video/playlist URL"
+          className="search-input import-bar-input"
+          placeholder="Audio file link or YouTube URL"
+          aria-label="Audio file link or YouTube video or playlist URL"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           onKeyDown={(e) => {
@@ -146,23 +154,24 @@ export function ImportBar(): JSX.Element {
           autoCorrect="off"
           autoCapitalize="off"
         />
-        <button className="pill-btn primary" style={{ flexShrink: 0 }} onClick={() => void handleImport()} disabled={busy}>
+        <button className="ds-btn ds-btn-primary import-bar-add" onClick={() => void handleImport()} disabled={busy}>
           {busy ? <SpinnerIcon size={16} /> : isYt && mode === 'manual' ? <ChevronRightIcon size={15} /> : <MusicNoteIcon size={15} />} Add
         </button>
       </div>
 
       {isYt && !busy && !pendingItems && !manualOpen && (
-        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+        <div className="import-bar-modes" role="group" aria-label="YouTube import mode">
           {(
             [
-              ['auto', 'Auto Download'],
-              ['manual', 'Manual Song']
+              ['auto', 'Auto download'],
+              ['manual', 'Manual song']
             ] as const
           ).map(([value, label]) => (
             <button
               key={value}
-              className={`pill-btn${mode === value ? ' primary' : ''}`}
-              style={{ padding: '5px 14px', fontSize: 13 }}
+              type="button"
+              className={`ds-toggle-chip ${mode === value ? 'is-on' : ''}`}
+              aria-pressed={mode === value}
               onClick={() => setMode(value)}
             >
               {label}
@@ -171,68 +180,101 @@ export function ImportBar(): JSX.Element {
         </div>
       )}
 
-      {hasFolderSupport && (
-        <div style={{ marginTop: 10, fontSize: 13, color: 'var(--label-secondary)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          {downloadDirName ? (
-            <>
-              <span>
-                Downloads saved to folder: <b style={{ color: 'var(--label)' }}>{downloadDirName}</b>
-              </span>
-              <button className="pill-btn" style={{ padding: '5px 14px', fontSize: 13 }} onClick={() => void chooseDownloadFolder()}>
-                Change
-              </button>
-              <button
-                className="pill-btn"
-                style={{ padding: '5px 14px', fontSize: 13 }}
-                onClick={() => void clearDownloadFolder()}
-              >
-                Stop saving copies
-              </button>
-              {downloadDirNeedsAuth && (
-                <span style={{ color: 'var(--accent)', width: '100%' }}>
-                  Folder access needs to be re-granted — new downloads won't be saved there until you reconnect it.
-                  <button
-                    className="pill-btn"
-                    style={{ padding: '5px 14px', fontSize: 13, marginLeft: 8 }}
-                    onClick={() => void chooseDownloadFolder()}
-                  >
-                    Reconnect Folder
-                  </button>
-                </span>
-              )}
-            </>
-          ) : (
-            <button className="pill-btn" onClick={() => void chooseDownloadFolder()}>
-              <FolderIcon size={16} /> Save downloads to a folder (optional)
+      {!compact && (
+        <div className="import-bar-utilities">
+          {onPasteShare && (
+            <button
+              type="button"
+              className="ds-btn ds-btn-ghost ds-btn-sm import-bar-utility-btn"
+              aria-label="Paste a shared link or payload"
+              onClick={onPasteShare}
+            >
+              Paste share
             </button>
+          )}
+          {onReceiveShare && (
+            <button
+              type="button"
+              className="ds-btn ds-btn-ghost ds-btn-sm import-bar-utility-btn"
+              aria-label="Receive shared files from this device"
+              onClick={onReceiveShare}
+            >
+              Receive share
+            </button>
+          )}
+          {hasFolderSupport && (
+            <details className="import-bar-folder">
+              <summary className="import-bar-folder-summary">
+                <FolderIcon size={14} />
+                <span>Folder options</span>
+                {downloadDirNeedsAuth && <span className="import-bar-folder-flag">Access needed</span>}
+                <ChevronDownIcon size={14} />
+              </summary>
+              <div className="import-bar-folder-body">
+                <div className="import-bar-secondary">
+                  {downloadDirName ? (
+                    <>
+                      <span className="import-bar-note">
+                        Downloads saved to <b>{downloadDirName}</b>
+                      </span>
+                      <button className="ds-btn ds-btn-ghost ds-btn-sm" onClick={() => void chooseDownloadFolder()}>
+                        Change
+                      </button>
+                      <button
+                        className="ds-btn ds-btn-ghost ds-btn-sm"
+                        onClick={() => void clearDownloadFolder()}
+                      >
+                        Stop saving copies
+                      </button>
+                      {downloadDirNeedsAuth && (
+                        <span className="import-bar-note import-bar-warn">
+                          Folder access needs to be re-granted.
+                          <button
+                            className="ds-btn ds-btn-ghost ds-btn-sm"
+                            onClick={() => void chooseDownloadFolder()}
+                          >
+                            Reconnect folder
+                          </button>
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <button className="ds-btn ds-btn-ghost ds-btn-sm" onClick={() => void chooseDownloadFolder()}>
+                      <FolderIcon size={15} /> Save downloads to a folder (optional)
+                    </button>
+                  )}
+                </div>
+
+                <div className="import-bar-secondary">
+                  {hasFolderTracks ? (
+                    <>
+                      <span className="import-bar-note">Music folder linked</span>
+                      <button className="ds-btn ds-btn-ghost ds-btn-sm" onClick={() => void rescanFolder()}>
+                        Rescan folder
+                      </button>
+                      <button className="ds-btn ds-btn-ghost ds-btn-sm" onClick={() => void connectFolder()}>
+                        Change folder
+                      </button>
+                    </>
+                  ) : (
+                    <button className="ds-btn ds-btn-ghost ds-btn-sm" onClick={() => void connectFolder()}>
+                      <FolderIcon size={15} /> Connect music folder
+                    </button>
+                  )}
+                </div>
+              </div>
+            </details>
           )}
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-        {hasFolderTracks ? (
-          <>
-            <button className="pill-btn" onClick={() => void rescanFolder()}>
-              Rescan Folder
-            </button>
-            <button className="pill-btn" onClick={() => void connectFolder()}>
-              Change Folder
-            </button>
-          </>
-        ) : (
-          <button className="pill-btn" onClick={() => void connectFolder()}>
-            <FolderIcon size={16} /> Connect Music Folder
-          </button>
-        )}
-      </div>
-
-      {statusText && !busy && (
-        <p style={{ marginTop: 8, fontSize: 13, color: 'var(--label-secondary)' }}>{statusText}</p>
+      {statusText && (
+        <p className="import-bar-status" role="status">
+          {busy ? <SpinnerIcon size={13} /> : null}
+          {statusText}
+        </p>
       )}
-      {busy && statusText && (
-        <p style={{ marginTop: 8, fontSize: 13, color: 'var(--label-secondary)' }}>{statusText}</p>
-      )}
-      {error && <p style={{ marginTop: 8, fontSize: 13, color: 'var(--accent)' }}>{error}</p>}
+      {error && <p className="import-bar-error" role="alert">{error}</p>}
 
       {pendingItems && (
         <ImportConfirmSheet

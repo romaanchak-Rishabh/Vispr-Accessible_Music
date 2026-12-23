@@ -81,14 +81,17 @@ export const useUI = create<UIState>((set, get) => ({
     if (stack.length > 0) {
       const top = stack[stack.length - 1];
       if (top.type === page.type) {
-        // For library pages, compare section since they lack key/id/name
+        // For library pages, compare section since they lack key/id/name.
+        // Switching sections is a replace, not a new history entry.
         if (top.type === 'library' && page.type === 'library') {
-          if (top.section === page.section) return;
-        } else {
-          const aKey = 'key' in top ? top.key : 'id' in top ? top.id : 'name' in top ? top.name : null;
-          const bKey = 'key' in page ? page.key : 'id' in page ? page.id : 'name' in page ? page.name : null;
-          if (aKey === bKey) return;
+          if ((top.section ?? 'songs') === (page.section ?? 'songs')) return;
+          set({ pageStack: [...stack.slice(0, -1), page] });
+          window.scrollTo(0, 0);
+          return;
         }
+        const aKey = 'key' in top ? top.key : 'id' in top ? top.id : 'name' in top ? top.name : null;
+        const bKey = 'key' in page ? page.key : 'id' in page ? page.id : 'name' in page ? page.name : null;
+        if (aKey === bKey) return;
       }
     }
     set({ pageStack: [...stack, page] });

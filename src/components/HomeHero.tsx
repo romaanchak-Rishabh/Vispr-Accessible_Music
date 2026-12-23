@@ -113,7 +113,7 @@ export function HomeHero(): JSX.Element {
           </div>
           <div className="home-play-copy">
             <span className="home-kicker">
-              <SparklesIcon size={13} /> Play now · {mixTracks.length} tracks from your library
+              <SparklesIcon size={13} /> Play now · {mixTracks.length} tracks
             </span>
             <h2>{topTrack.title}</h2>
             <p>
@@ -148,8 +148,7 @@ export function HomeHero(): JSX.Element {
             <span className="home-kicker">AI DJ</span>
             <strong>Build a set for the moment</strong>
             <small>
-              Party, workout, drive, throwbacks, language, genre or a seed song. Edit the queue before
-              you play.
+              Mood, genre, language or a seed song. Edit the queue before you play.
             </small>
           </span>
           <span className="home-dj-cta">
@@ -159,8 +158,7 @@ export function HomeHero(): JSX.Element {
       </div>
 
       <p className="home-footnote">
-        Every pick comes from songs already in your library. AI DJ reasons from your tags and listening
-        history — it does not listen to the audio.
+        Picks come from your library. AI DJ uses your tags and listening history — not the audio.
       </p>
     </section>
   );

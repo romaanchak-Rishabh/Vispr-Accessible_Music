@@ -210,7 +210,10 @@ if os.environ.get("LOAD_DOTENV", "").strip().lower() in {"1", "true", "yes"}:
                 _line = _line.strip()
                 if _line and not _line.startswith("#") and "=" in _line:
                     _k, _v = _line.split("=", 1)
-                    os.environ.setdefault(_k.strip(), _v.strip())
+                    _v = _v.strip()
+                    if len(_v) >= 2 and _v[0] == _v[-1] and _v[0] in ('"', "'"):
+                        _v = _v[1:-1]
+                    os.environ.setdefault(_k.strip(), _v)
 
 try:
     from yt_dlp import YoutubeDL
@@ -630,6 +633,29 @@ def _rate_limit(ip: str, bucket: str, limit: int, window_sec: int) -> bool:
     return count <= limit
 
 
+_GEMINI_HELPER = None
+
+
+def _get_gemini_helper():
+    """Load the shared api/gemini.py implementation once."""
+    global _GEMINI_HELPER
+    if _GEMINI_HELPER is not None:
+        return _GEMINI_HELPER
+    import importlib.util
+    import sys
+
+    api_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "api"))
+    if api_dir not in sys.path:
+        sys.path.insert(0, api_dir)
+    spec = importlib.util.spec_from_file_location("vispr_gemini_api", os.path.join(api_dir, "gemini.py"))
+    if spec is None or spec.loader is None:
+        raise RuntimeError("gemini helper unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _GEMINI_HELPER = module
+    return module
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -954,13 +980,15 @@ class Handler(BaseHTTPRequestHandler):
 
 
     def _handle_gemini(self):
-        api_key = (os.getenv('GEMINI_LLM_API_KEY') or os.getenv('GEMINI_API_KEY') or '').strip()
-        if not api_key:
-            self._json(503, {"error": "AI metadata service is not configured on the server."})
+        """Proxy bounded metadata requests to the shared Gemini helper."""
+        try:
+            helper = _get_gemini_helper()
+        except Exception:
+            self._json(503, {"error": "AI metadata service is unavailable on the server."})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if length < 0 or length > 16 * 1024:
+            if length < 0 or length > 8 * 1024:
                 self._json(413, {"error": "request too large"})
                 return
             raw = self.rfile.read(length) if length else b"{}"
@@ -970,65 +998,16 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self._json(400, {"error": "invalid json"})
             return
-        title = str(payload.get('title') or '').strip()[:300]
+        title = helper._clean_text(payload.get("title"), 300)
         if not title:
             self._json(400, {"error": "missing title"})
             return
-        uploader = str(payload.get('uploader') or '').strip()[:200]
-        description = str(payload.get('description') or '').strip()[:1500]
-        tags = payload.get('tags') if isinstance(payload.get('tags'), list) else []
-        tags = [str(t)[:50] for t in tags[:20] if isinstance(t, (str, int, float))]
-        user_lines = [f"Title: {title}"]
-        if uploader: user_lines.append(f"Channel/Artist: {uploader}")
-        if description: user_lines.append(f"Description: {description}")
-        if tags: user_lines.append("Tags: " + ", ".join(tags))
-        system_prompt = """You are a music metadata expert. Given a song title and any available context (artist, description, YouTube tags, etc.), return a JSON object with:
-{"title":"corrected/clean song title","artists":["primary artist","featured artist 1"],"album":"album name or movie name or null","year":2024,"genres":["primary genre"],"language":"primary language","mood":"mood","tags":["tag1"],"isMashup":false,"isRemix":false,"remixer":null}
-Rules: list ALL artists; mashup/remix flags accurate; Bollywood movie name as album; genres 1-5; mood + tags; null if unknown. Return ONLY JSON."""
-        body = {
-            "contents": [{"parts": [{"text": system_prompt + "\n\n" + "\n".join(user_lines)}]}],
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 512},
-        }
-        req = urllib.request.Request(
-            f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={api_key}",
-            data=json.dumps(body).encode('utf-8'),
-            headers={"Content-Type": "application/json"},
-            method='POST',
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode('utf-8', errors='ignore') or '{}')
-        except Exception:
-            self._json(502, {"error": "AI metadata request failed"})
-            return
-        text = ''
-        try:
-            text = data['candidates'][0]['content']['parts'][0].get('text', '')
-        except Exception:
-            text = ''
-        m = re.search(r'\{[\s\S]*\}', text or '')
-        if not m:
-            self._json(200, {"meta": None})
-            return
-        try:
-            raw = json.loads(m.group(0))
-        except Exception:
-            self._json(200, {"meta": None})
-            return
-        meta = {
-            "title": raw.get('title') if isinstance(raw.get('title'), str) else '',
-            "artists": [a for a in (raw.get('artists') or []) if isinstance(a, str)][:10],
-            "album": raw.get('album') if isinstance(raw.get('album'), str) else None,
-            "year": raw.get('year') if isinstance(raw.get('year'), (int, float)) else None,
-            "genres": [g for g in (raw.get('genres') or []) if isinstance(g, str)][:8],
-            "language": raw.get('language') if isinstance(raw.get('language'), str) else None,
-            "mood": raw.get('mood') if isinstance(raw.get('mood'), str) else None,
-            "tags": [t for t in (raw.get('tags') or []) if isinstance(t, str)][:12],
-            "isMashup": raw.get('isMashup') is True,
-            "isRemix": raw.get('isRemix') is True,
-            "remixer": raw.get('remixer') if isinstance(raw.get('remixer'), str) else None,
-        }
-        self._json(200, {"meta": meta})
+        uploader = helper._clean_text(payload.get("uploader"), 200)
+        description = helper._clean_text(payload.get("description"), 1500)
+        tags = helper._clean_tags(payload.get("tags"))
+        status, obj = helper._call_gemini(title, uploader, description, tags)
+        self._json(status, obj)
+
     def _handle_push_notify(self):
         """Send a push notification to all registered devices."""
         if not auth_configured():

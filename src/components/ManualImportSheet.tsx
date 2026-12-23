@@ -4,7 +4,7 @@ import { useLibrary } from '../store/library';
 import { useSettings } from '../store/settings';
 import { useUI } from '../store/ui';
 import { fetchExternalMetadata } from '../lib/metadataApi';
-import { fetchGeminiMetadata, mapGeminiGenres } from '../lib/geminiMetadata';
+import { requestGeminiMetadata, mapGeminiGenres } from '../lib/geminiMetadata';
 import { blobToDataUrl } from '../lib/metadata';
 import { Artwork } from './Artwork';
 import { SpinnerIcon, SparklesIcon } from './Icons';
@@ -26,6 +26,7 @@ export function ManualImportSheet({ url, onClose }: Props): JSX.Element {
   const [customArt, setCustomArt] = useState<string | undefined>(undefined);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [geminiError, setGeminiError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [geminiMeta, setGeminiMeta] = useState<ReturnType<typeof mapGeminiGenres> & { artists?: string[]; mood?: string; language?: string; isMashup?: boolean; isRemix?: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -49,23 +50,27 @@ export function ManualImportSheet({ url, onClose }: Props): JSX.Element {
       setLoading(false);
       // Server-side Gemini enrichment (optional; manual fields still work).
       if (meta?.title) {
-        const geminiResult = await fetchGeminiMetadata(meta.title, meta?.artist);
-        if (cancelled || !geminiResult) return;
-        const mapped = mapGeminiGenres(geminiResult.genres);
+        const geminiResult = await requestGeminiMetadata(meta.title, meta?.artist);
+        if (cancelled) return;
+        const geminiData = geminiResult.meta;
+        if (!geminiData) {
+          setGeminiError(geminiResult.error ?? 'AI metadata is unavailable right now.');
+          return;
+        }
+        const mapped = mapGeminiGenres(geminiData.genres);
         setGeminiMeta({
           ...mapped,
-          artists: geminiResult.artists,
-          mood: geminiResult.mood ?? undefined,
-          language: geminiResult.language ?? undefined,
-          isMashup: geminiResult.isMashup,
-          isRemix: geminiResult.isRemix,
+          artists: geminiData.artists,
+          mood: geminiData.mood ?? undefined,
+          language: geminiData.language ?? undefined,
+          isMashup: geminiData.isMashup,
+          isRemix: geminiData.isRemix,
         });
-        // Auto-fill from Gemini if fields are empty
-        if (!title && geminiResult.title) setTitle(geminiResult.title);
-        if (!artist && geminiResult.artists[0]) setArtist(geminiResult.artists[0]);
-        if (!album && geminiResult.album) setAlbum(geminiResult.album);
-        if (geminiResult.isMashup) setSongType('Mashup');
-        else if (geminiResult.isRemix) setSongType('Remix');
+        // Auto-fill only fields the basic metadata lookup could not provide.
+        if (!meta?.artist && geminiData.artists[0]) setArtist(geminiData.artists[0]);
+        if (!album && geminiData.album) setAlbum(geminiData.album);
+        if (geminiData.isMashup) setSongType('Mashup');
+        else if (geminiData.isRemix) setSongType('Remix');
       }
     })();
     return () => {
@@ -183,6 +188,12 @@ export function ManualImportSheet({ url, onClose }: Props): JSX.Element {
               <p style={{ fontSize: 12, color: 'var(--label-secondary)', margin: 0 }}>
                 Download the audio yourself (yt2mp3 site, screen recorder…), then attach the file here — info above is applied automatically.
               </p>
+
+              {geminiError && !geminiMeta && (
+                <p role="status" style={{ margin: 0, padding: '8px 10px', borderRadius: 8, background: 'var(--fill-1)', fontSize: 12, lineHeight: 1.4, color: 'var(--label-secondary)' }}>
+                  <SparklesIcon size={12} /> AI metadata unavailable: {geminiError} You can still fill in the fields manually.
+                </p>
+              )}
 
               {geminiMeta && (
                 <div style={{

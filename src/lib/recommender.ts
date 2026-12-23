@@ -185,6 +185,29 @@ function hashString(s: string): number {
 
 /* ── main recommendation entry point (sync, no embeddings) ──────────── */
 
+function starterRecommendations(
+  tracks: Track[],
+  playlists: { trackIds: string[] }[],
+  favourites: Set<string>,
+  count: number,
+): Recommendation[] {
+  const playlistTrackIds = new Set(playlists.flatMap((p) => p.trackIds));
+  const newestIds = new Set(
+    [...tracks]
+      .sort((a, b) => (b.addedAt ?? 0) - (a.addedAt ?? 0))
+      .slice(0, Math.max(3, Math.ceil(tracks.length * 0.25)))
+      .map((t) => t.id),
+  );
+  const shuffled = [...tracks].sort(() => Math.random() - 0.5);
+  return shuffled.slice(0, count).map((t) => {
+    const reasons: string[] = [];
+    if (favourites.has(t.id)) reasons.push('In your favourites');
+    if (playlistTrackIds.has(t.id)) reasons.push('Saved in a playlist');
+    if (newestIds.has(t.id)) reasons.push('Recently added');
+    return { track: t, score: 0, reasons };
+  });
+}
+
 export function getRecommendations(
   tracks: Track[],
   playCounts: Record<string, number>,
@@ -200,12 +223,7 @@ export function getRecommendations(
 
   const hasData = Object.keys(playCounts).length > 0;
   if (!hasData) {
-    const shuffled = [...tracks].sort(() => Math.random() - 0.5);
-    return shuffled.slice(0, count).map((t) => ({
-      track: t,
-      score: 0,
-      reasons: ['Good starting point']
-    }));
+    return starterRecommendations(tracks, playlists, favourites, count);
   }
 
   const scored = tracks.map((t) => {
@@ -259,12 +277,7 @@ export async function getSmartRecommendations(
 
   const hasData = Object.keys(playCounts).length > 0;
   if (!hasData) {
-    const shuffled = [...tracks].sort(() => Math.random() - 0.5);
-    return shuffled.slice(0, count).map((t) => ({
-      track: t,
-      score: 0,
-      reasons: ['Good starting point']
-    }));
+    return starterRecommendations(tracks, playlists, favourites, count);
   }
 
   // Compute favourite centroid for semantic similarity

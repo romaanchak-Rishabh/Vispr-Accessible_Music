@@ -9,7 +9,7 @@ import { Artwork } from './Artwork';
 import type { Track } from '../types';
 import * as db from '../lib/db';
 import { CloseIcon, DownloadIcon, SparklesIcon } from './Icons';
-import { fetchGeminiMetadata, mapGeminiGenres } from '../lib/geminiMetadata';
+import { requestGeminiMetadata, mapGeminiGenres, type GeminiMetadata } from '../lib/geminiMetadata';
 
 type CuratedTrack = { id: string; title: string; artist: string; album?: string; youtubeId: string; durationSec?: number; entrySec?: number; exitSec?: number; playFull?: boolean; language?: string; genre?: string; };
 type CuratedPlaylist = { id: string; title: string; description: string; mood?: string; accent?: string; tracks: CuratedTrack[] };
@@ -83,7 +83,7 @@ export function CuratedPlaylistsSection(): JSX.Element {
       <div className="curated-head">
         <div>
           <span className="dj-kicker">Curated by Vispr</span>
-          <h2 className="section-header" style={{ margin: 0, paddingTop: 0 }}>Starter playlists</h2>
+          <h2 className="section-header" style={{ margin: '2px 0 0', padding: 0 }}>Starter playlists</h2>
           <p className="curated-sub">Small, hand-picked sets you can download. Downloaded songs go to your library and a matching playlist.</p>
         </div>
       </div>
@@ -145,8 +145,8 @@ function CuratedPlaylistSheet({ playlist, onClose }: { playlist: CuratedPlaylist
         let artwork: string | undefined;
         try { const resp = await fetch(`https://img.youtube.com/vi/${item.youtubeId}/hqdefault.jpg`, { mode: 'cors' }); if (resp.ok) artwork = (await blobToDataUrl(await resp.blob())) ?? undefined; } catch { /* optional */ }
         // Best-effort AI metadata (server-side Gemini). Never blocks download.
-        let ai: Awaited<ReturnType<typeof fetchGeminiMetadata>> = null;
-        try { ai = await fetchGeminiMetadata(item.title, item.artist); } catch { /* optional */ }
+        let ai: GeminiMetadata | null = null;
+        try { ai = (await requestGeminiMetadata(item.title, item.artist)).meta; } catch { /* optional */ }
         const genres = ai?.genres?.length ? mapGeminiGenres(ai.genres) : {};
         const track: Track = {
           id: trackId,

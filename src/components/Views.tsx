@@ -237,43 +237,36 @@ export function EmptyLibrary(): JSX.Element {
   }
 
   return (
-    <div className="empty-state">
+    <div className="empty-state empty-state-v2">
       <span
-        className="art-placeholder"
-        style={{ width: 84, height: 84, borderRadius: 22 }}
+        className="art-placeholder empty-state-art"
+        aria-hidden="true"
       >
-        <FolderIcon size={40} />
+        <FolderIcon size={36} />
       </span>
       <h2>Your music library is empty</h2>
       <p>
-        Connect the Music folder on your phone or computer once — it stays connected across sessions. You can also pick
-        individual songs or folders manually.
+        Connect your Music folder once and it stays linked across sessions. You can also pick songs or add a link
+        below.
       </p>
       {status === 'needs-permission' ? (
-        <>
-          <button className="cta-btn" onClick={() => void useLibrary.getState().reconnectFolder()}>
-            Reconnect Folder
-          </button>
-          <button className="cta-btn secondary" onClick={pickFilesAndTag}>
-            Choose Files Instead
-          </button>
-        </>
+        <button className="ds-btn ds-btn-primary ds-btn-lg empty-primary-cta" onClick={() => void useLibrary.getState().reconnectFolder()}>
+          Reconnect Folder
+        </button>
       ) : (
-        <>
-          <button className="cta-btn" onClick={() => void connectFolder()}>
-            Connect Music Folder
-          </button>
-          <button className="cta-btn secondary" onClick={pickFilesAndTag}>
-            Choose Files Instead
-          </button>
-        </>
+        <button className="ds-btn ds-btn-primary ds-btn-lg empty-primary-cta" onClick={() => void connectFolder()}>
+          Connect Music Folder
+        </button>
       )}
-      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        <button className="pill-btn" onClick={() => setPasteOpen(true)}>
+      <div className="empty-secondary-actions">
+        <button className="ds-btn ds-btn-glass" onClick={pickFilesAndTag}>
+          Choose Files Instead
+        </button>
+        <button className="ds-btn ds-btn-glass" onClick={() => setPasteOpen(true)}>
           Paste Share
         </button>
         <button
-          className="pill-btn"
+          className="ds-btn ds-btn-ghost ds-btn-sm"
           onClick={() => {
             const input = document.createElement('input');
             input.type = 'file';
@@ -290,7 +283,10 @@ export function EmptyLibrary(): JSX.Element {
           Receive Share
         </button>
       </div>
-      <ImportBar />
+      <div className="empty-import-block">
+        <p className="empty-import-label">Or add from a link</p>
+        <ImportBar compact />
+      </div>
       {postImportIds && (
         <PostImportSheet trackIds={postImportIds} onClose={() => setPostImportIds(null)} />
       )}

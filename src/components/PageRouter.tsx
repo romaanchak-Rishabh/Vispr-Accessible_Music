@@ -235,20 +235,19 @@ function LibraryView({ section }: { section?: 'playlists' | 'artists' | 'albums'
   const active = section ?? 'songs';
 
   return (
-    <div className="fade-page">
-      <h1 className="large-title">Library</h1>
+    <div className="fade-page library-page">
+      <div className="page-head">
+        <h1 className="large-title">Library</h1>
+      </div>
       <LibraryStats />
-      <div className="chips" style={{ paddingBottom: 14, gap: 6 }}>
+      <div className="library-tabs" role="tablist" aria-label="Library sections">
         {LIB_SECTIONS.map((s) => (
           <button
             key={s.id}
-            className="chip"
-            style={{
-              padding: '5px 12px',
-              fontSize: 13,
-              fontWeight: 500,
-              ...(active === s.id ? { background: 'var(--accent)', color: '#fff' } : {})
-            }}
+            type="button"
+            role="tab"
+            aria-selected={active === s.id}
+            className={`ds-chip ${active === s.id ? 'active' : ''}`}
             onClick={() => navigate({ type: 'library', section: s.id })}
           >
             {s.label}
@@ -258,20 +257,10 @@ function LibraryView({ section }: { section?: 'playlists' | 'artists' | 'albums'
 
       {active === 'songs' && (
         <>
-          <ImportBar />
-          <div className="detail-actions">
-            <button className="pill-btn primary" onClick={() => playTracks(tracks, Math.floor(Math.random() * tracks.length), 'Shuffle All')}>
-              <ShuffleIcon size={16} /> Shuffle
-            </button>
-            <button
-              className="pill-btn"
-              onClick={() => setPasteOpen(true)}
-            >
-              Paste Share
-            </button>
-            <button
-              className="pill-btn"
-              onClick={() => {
+          <div className="library-import">
+            <ImportBar
+              onPasteShare={() => setPasteOpen(true)}
+              onReceiveShare={() => {
                 const input = document.createElement('input');
                 input.type = 'file';
                 input.multiple = true;
@@ -283,18 +272,20 @@ function LibraryView({ section }: { section?: 'playlists' | 'artists' | 'albums'
                 };
                 input.click();
               }}
-            >
-              Receive Share
+            />
+          </div>
+          <div className="library-actions">
+            <button className="ds-btn ds-btn-primary" onClick={() => playTracks(tracks, Math.floor(Math.random() * tracks.length), 'Shuffle All')}>
+              <ShuffleIcon size={16} /> Shuffle
             </button>
             {tracks.length > 0 && (
               <button
-                className="pill-btn"
+                className="ds-btn ds-btn-ghost ds-btn-sm"
                 onClick={() => void shareTracks(tracks)}
               >
                 Share Library
               </button>
             )}
-            <span style={{ fontSize: 13, color: 'var(--label-secondary)' }}>{tracks.length} songs</span>
           </div>
           <div className="group">
             {tracks.map((t) => (
@@ -402,39 +393,19 @@ function LibraryStats(): JSX.Element {
   ];
 
   return (
-    <div className="group" style={{ padding: '16px 8px 12px', marginBottom: 6 }}>
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: 4,
-          textAlign: 'center'
-        }}
-      >
-        {stats.map(([label, count]) => (
-          <div key={label}>
-            <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.3px' }}>{count}</div>
-            <div style={{ fontSize: 11, color: 'var(--label-secondary)', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
-              {label}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div
-        style={{
-          marginTop: 12,
-          paddingTop: 10,
-          borderTop: '0.5px solid var(--separator)',
-          textAlign: 'center',
-          fontSize: 13,
-          color: 'var(--label-secondary)'
-        }}
-      >
-        <span style={{ color: 'var(--label)', fontWeight: 600 }}>{formatBytes(usedBytes)}</span> stored for offline play
+    <div className="library-stats" role="group" aria-label="Library summary">
+      {stats.map(([label, count]) => (
+        <div key={label} className="library-stat">
+          <strong>{count}</strong>
+          <span>{label}</span>
+        </div>
+      ))}
+      <div className="library-storage">
+        <strong>{formatBytes(usedBytes)}</strong> stored offline
         {estimate.quota != null && (
           <>
             {' · '}
-            {formatBytes(estimate.quota)} available on this device
+            {formatBytes(estimate.quota)} available
           </>
         )}
       </div>
@@ -1881,24 +1852,25 @@ function ForYouPage(): JSX.Element {
   const isRefining = phase === 'refining';
   const statusLine = isRefining
     ? embeddingProgress
-      ? `Local picks ready · refining with the on-device model (${embeddingProgress.done}/${embeddingProgress.total})`
-      : 'Local picks ready · loading the on-device semantic model in the background (one-time download)…'
+      ? `Picks ready · refining with the on-device model (${embeddingProgress.done}/${embeddingProgress.total})`
+      : 'Picks ready · loading the on-device model in the background…'
     : phase === 'refined'
-      ? 'Refined with the on-device semantic model. Picked from your library based on your listening history.'
+      ? 'Refined with the on-device model from your listening history.'
       : phase === 'unavailable'
-        ? 'Local picks from your listening history. On-device semantic refinement was unavailable, so heuristic picks are shown.'
+        ? 'Heuristic picks from your listening history · on-device refinement unavailable.'
         : 'Picked from your library based on what you listen to most.';
 
   return (
-    <div className="fade-page" style={{ position: 'relative' }}>
+    <div className="fade-page for-you-page" style={{ position: 'relative' }}>
       {showSweep && <div className="magic-sweep" aria-hidden="true" />}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px 0' }}>
+      <div className="for-you-header">
         <h1 className="large-title" style={{ margin: 0 }}>For You</h1>
         <button
+          type="button"
           className="ds-btn ds-btn-sm ds-btn-glass"
           onClick={refresh}
           disabled={isRefining}
-          style={{ opacity: isRefining ? 0.6 : 1 }}
+          aria-label="Refresh recommendations"
         >
           <SparklesIcon size={14} /> {isRefining ? 'Refining…' : 'Refresh'}
         </button>
@@ -1910,19 +1882,21 @@ function ForYouPage(): JSX.Element {
 
       {recs.length === 0 ? (
         <p style={{ textAlign: 'center', color: 'var(--label-secondary)', padding: 30 }}>
-          Play some songs first - recommendations improve as you listen.
+          Play some songs first — recommendations improve as you listen.
         </p>
       ) : (
         <>
-          <div className="detail-actions">
+          <div className="detail-actions for-you-actions">
             <button
-              className="pill-btn primary"
+              type="button"
+              className="ds-btn ds-btn-primary"
               onClick={() => playTracks(recs.map((r) => r.track), 0, 'For You')}
             >
               <PlayIcon size={15} /> Play All
             </button>
             <button
-              className="pill-btn"
+              type="button"
+              className="ds-btn ds-btn-glass"
               onClick={() => {
                 const shuffled = [...recs].sort(() => Math.random() - 0.5);
                 playTracks(shuffled.map((r) => r.track), 0, 'For You - Shuffle');
@@ -1932,7 +1906,7 @@ function ForYouPage(): JSX.Element {
             </button>
           </div>
 
-          <div className="group">
+          <div className="group for-you-list">
             {recs.map((rec, i) => (
               <ForYouCard key={rec.track.id} rec={rec} index={i + 1} onPlay={() => playTracks(recs.map((r) => r.track), i, 'For You')} />
             ))}
@@ -1955,44 +1929,60 @@ function ForYouCard({ rec, index, onPlay }: { rec: Recommendation; index: number
     return g.charAt(0).toUpperCase() + g.slice(1);
   };
 
+  const genre = profile.genre1 !== 'unknown' ? profile.genre1 : profile.genre2;
+  const genreName = genreLabel(genre);
+  // The genre badge already names the genre, so don't repeat it in the desktop reason line.
+  const genreReason = genre !== 'unknown'
+    ? rec.reasons.find((r) => new RegExp(`\\b${genre}\\b`, 'i').test(r))
+    : undefined;
+  const desktopReasons = rec.reasons.filter((r) => r !== genreReason).slice(0, 2);
+  const mobileReasons = rec.reasons.slice(0, 2);
+
   return (
-    <button
-      className="row"
-      style={{ margin: '0 16px', width: 'auto', background: current ? 'var(--accent-bg)' : 'var(--bg-primary)', borderRadius: 10, marginBottom: 2 }}
+    <div
+      role="button"
+      tabIndex={0}
+      className={`row for-you-row${current ? ' is-current' : ''}`}
       onClick={onPlay}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onPlay();
+        }
+      }}
+      aria-label={`Play ${rec.track.title} by ${formatArtist(rec.track)}`}
     >
-      <div style={{ position: 'relative', width: 48, height: 48, borderRadius: 8, overflow: 'hidden', flexShrink: 0, background: 'var(--fill-secondary)' }}>
-        <Artwork src={rec.track.artwork} className="row-artwork" style={{ width: 48, height: 48, borderRadius: 8, position: 'absolute', top: 0, left: 0 } as React.CSSProperties} placeholderSize={18} alt="" />
-        <div style={{ position: 'absolute', top: 3, left: 3, background: 'rgba(0,0,0,0.55)', color: '#fff', fontSize: 10, fontWeight: 700, padding: '1px 5px', borderRadius: 4 }}>
-          {index}
-        </div>
-      </div>
+      <span className="for-you-index" aria-hidden="true">{index}</span>
+      <Artwork src={rec.track.artwork} className="row-artwork" placeholderSize={22} alt="" />
       <span className="row-texts" style={{ minWidth: 0 }}>
-        <span className="row-title" style={{ display: 'block', color: current ? 'var(--accent)' : undefined }}>
+        <span className="row-title" style={{ display: 'block' }}>
           {isPlaying && current ? '▶ ' : ''}{rec.track.title}
         </span>
         <span className="row-subtitle" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {formatArtist(rec.track)}
         </span>
-        {rec.reasons.length > 0 && (
-          <span style={{ display: 'block', fontSize: 11, color: 'var(--accent)', opacity: 0.8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: 1 }}>
-            {rec.reasons[0]}
+        {desktopReasons.length > 0 && (
+          <span className="for-you-reason for-you-reason-desktop">
+            {desktopReasons.join(' · ')}
+          </span>
+        )}
+        {mobileReasons.length > 0 && (
+          <span className="for-you-reason for-you-reason-mobile">
+            {mobileReasons.join(' · ')}
           </span>
         )}
       </span>
-      <span style={{ display: 'flex', gap: 4, alignItems: 'center', flexShrink: 0, maxWidth: '30vw', overflow: 'hidden' }}>
-        {profile.genre1 !== 'unknown' && (
-          <span style={{ fontSize: 10, background: 'var(--accent-bg)', color: 'var(--accent)', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-            {genreLabel(profile.genre1)}
-          </span>
-        )}
-        {profile.era !== 'unknown' && (
-          <span style={{ fontSize: 10, background: 'var(--fill-secondary)', color: 'var(--label-secondary)', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-            {profile.era}
+      <span className="for-you-tags">
+        {genre !== 'unknown' && (
+          <span className="for-you-tag for-you-tag-accent">
+            {genreName}
           </span>
         )}
       </span>
-      <span
+      <button
+        type="button"
+        aria-label={`More options for ${rec.track.title}`}
         className="icon-btn row-btn-dots"
         onClick={(e) => {
           e.stopPropagation();
@@ -2000,7 +1990,7 @@ function ForYouCard({ rec, index, onPlay }: { rec: Recommendation; index: number
         }}
       >
         <EllipsisIcon size={18} />
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }

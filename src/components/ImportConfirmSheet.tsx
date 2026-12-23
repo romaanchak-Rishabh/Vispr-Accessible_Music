@@ -5,7 +5,7 @@ import { Artwork } from './Artwork';
 import { TagInput } from './TagInput';
 import { useLibrary } from '../store/library';
 import { GENRE_OPTIONS, YEAR_OPTIONS, yearToEraValue, eraToDisplayValue, formatGenre } from '../lib/tags';
-import { fetchGeminiMetadata, mapGeminiGenres, type GeminiMetadata } from '../lib/geminiMetadata';
+import { requestGeminiMetadata, mapGeminiGenres, type GeminiMetadata } from '../lib/geminiMetadata';
 import { SONG_TYPE_OPTIONS } from '../types';
 import { SparklesIcon } from './Icons';
 
@@ -98,6 +98,7 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
   const [dontAsk, setDontAsk] = useState(false);
   const [lookup, setLookup] = useState<Record<string, 'pending' | 'done' | 'none'>>({});
   const [geminiMeta, setGeminiMeta] = useState<Record<string, GeminiMetadata | null>>({});
+  const [geminiError, setGeminiError] = useState<Record<string, string>>({});
   const [geminiLoading, setGeminiLoading] = useState<Record<string, boolean>>({});
   const [geminiAccepted, setGeminiAccepted] = useState<Record<string, boolean>>({});
   const geminiRequestedRef = useRef<Record<string, boolean>>({});
@@ -149,15 +150,23 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
     }, 10_000);
     const contextDesc = it.description || (it.album ? `Album: ${it.album}` : undefined);
     const contextTags = it.tags?.length ? it.tags : it.language ? [it.language] : undefined;
-    void fetchGeminiMetadata(title, it.uploader, contextDesc, contextTags, ctrl.signal)
-      .then((meta) => {
+    void requestGeminiMetadata(title, it.uploader, contextDesc, contextTags, ctrl.signal)
+      .then((result) => {
         if (cancelled) return;
         // Store null too so we don't retry-loop when AI is unavailable.
-        setGeminiMeta((prev) => ({ ...prev, [it.id]: meta ?? null }));
+        const error = result.error;
+        setGeminiMeta((prev) => ({ ...prev, [it.id]: result.meta }));
+        if (!result.meta && error) {
+          setGeminiError((prev) => ({ ...prev, [it.id]: error }));
+        }
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
         setGeminiMeta((prev) => ({ ...prev, [it.id]: null }));
+        setGeminiError((prev) => ({
+          ...prev,
+          [it.id]: err instanceof Error ? err.message : 'AI metadata request failed.',
+        }));
       })
       .finally(() => {
         clearTimeout(timer);
@@ -210,7 +219,7 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
     ) : metaState === 'found' ? (
       <span className="meta-status found">✓ Metadata found &amp; pre-filled</span>
     ) : metaState === 'none' && !geminiLoading[item.id] && !geminiMeta[item.id] ? (
-      <span className="meta-status none">No metadata found — fill in manually</span>
+      <span className="meta-status none">AI unavailable — fill in manually</span>
     ) : null;
 
   const handleValue = (raw: string): void => {
@@ -474,7 +483,14 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
                 <div style={{ fontSize: 12, color: 'var(--label-secondary)', marginBottom: 6 }}>{field.hint}</div>
               </div>
 
-              {metaChip && <div style={{ marginBottom: -4 }}>{metaChip}</div>}
+              {metaChip && (
+                <div style={{ marginBottom: -4 }}>
+                  {metaChip}
+                  {metaState === 'none' && !geminiLoading[item.id] && !geminiMeta[item.id] && geminiError[item.id] && (
+                    <div className="meta-error-note">{geminiError[item.id]}</div>
+                  )}
+                </div>
+              )}
 
               {geminiLoading[item.id] && (
                 <div style={{ padding: '8px 0', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--label-secondary)' }}>
