@@ -38,8 +38,8 @@ MAX_TAG_LEN = 60
 # that are no longer offered are simply skipped; the live model list is always
 # consulted first so the integration keeps working across Gemini releases.
 PREFERRED_MODELS = (
-    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
     "gemini-3.8-flash",
     "gemini-3.8-flash-lite",
     "gemini-3.1-flash",
