@@ -13,6 +13,9 @@ export function useKeyboardShortcuts(): void {
       const player = usePlayer.getState();
       const ui = useUI.getState();
 
+      // DJ mode owns playback/keys; don't control the main player behind it.
+      if (ui.djOpen) return;
+
       switch (e.key) {
         case ' ':
           e.preventDefault();
