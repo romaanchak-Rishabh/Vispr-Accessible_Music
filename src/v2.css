@@ -5229,18 +5229,53 @@
   box-shadow: 0 6px 18px color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 28%, transparent);
 }
 
-/* Up next drag-to-reorder */
+/* Up next drag-to-reorder (SortableJS: smooth touch fallback clone) */
 .dj-track-list-reorder { position: relative; }
-.dj-upnext-item {
+.dj-overlay-v2 .dj-upnext-item {
   animation: none;
-  will-change: transform;
+  /* Do NOT set will-change on every row (180+ rows would create huge layers). */
   touch-action: pan-y;
+  -webkit-touch-callout: none;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 160ms ease;
 }
-.dj-upnext-item.is-dragging {
-  background: color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 14%, rgba(255, 255, 255, 0.08));
-  border-color: color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 55%, rgba(255, 255, 255, 0.2));
-  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.52), 0 0 0 1px color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 40%, transparent);
-  cursor: grabbing;
+.dj-upnext-item.dj-sortable-ghost {
+  opacity: 0.32;
+  background: color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 10%, rgba(255, 255, 255, 0.06)) !important;
+  border-color: color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 40%, rgba(255, 255, 255, 0.16)) !important;
+  box-shadow: none !important;
+}
+.dj-upnext-item.dj-sortable-ghost .dj-drag-handle,
+.dj-upnext-item.dj-sortable-chosen .dj-drag-handle {
+  color: var(--dj-vibe, #C8FF00E6);
+}
+.dj-sortable-fallback {
+  --dj-vibe: #C8FF00E6;
+  --dj-fg: #f5f2ed;
+  --dj-muted: rgba(245, 242, 237, 0.72);
+  display: flex !important;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px !important;
+  border-radius: 16px !important;
+  background: color-mix(in srgb, var(--dj-vibe) 14%, #181818) !important;
+  border: 1px solid color-mix(in srgb, var(--dj-vibe) 60%, rgba(255, 255, 255, 0.22)) !important;
+  color: #f5f2ed !important;
+  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--dj-vibe) 40%, transparent) !important;
+  opacity: 1 !important;
+  will-change: transform;
+  transition: none !important;
+}
+.dj-sortable-fallback .dj-track-title { color: #f5f2ed !important; }
+.dj-sortable-fallback .dj-track-artist,
+.dj-sortable-fallback .dj-track-reason { color: rgba(245, 242, 237, 0.72) !important; }
+.dj-sortable-fallback .dj-track-index { color: #f5f2ed !important; }
+.dj-sortable-fallback .dj-track-actions { visibility: hidden !important; }
+.dj-sortable-fallback .dj-drag-handle { color: var(--dj-vibe) !important; }
+body.dj-reordering,
+body.dj-reordering * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }
 .dj-drag-handle {
   display: flex;
@@ -5255,10 +5290,12 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .dj-drag-handle:hover { background: rgba(255, 255, 255, 0.10); color: #f5f2ed; }
-.dj-drag-handle:active, .dj-drag-handle.is-dragging {
-  cursor: grabbing;
+.dj-drag-handle:active { cursor: grabbing; }
+.dj-upnext-item.dj-sortable-chosen .dj-drag-handle,
+.dj-drag-handle:active {
   color: var(--dj-vibe, #C8FF00E6);
   transform: scale(1.12);
 }

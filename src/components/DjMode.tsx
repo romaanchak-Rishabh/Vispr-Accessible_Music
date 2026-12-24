@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import Sortable from 'sortablejs';
 import { loadCuratedCatalog, type CuratedCatalogTrack, type CuratedSet } from '../lib/curatedCatalog';
 import { clearHookOverride, setHookOverride, useHookOverrides } from '../lib/djHookPrefs';
 import { toggleDjCrossfade, useDjPrefs } from '../lib/djPrefs';
@@ -354,6 +355,58 @@ export function DjMode(): JSX.Element | null {
     haptic('light');
     applyCatalogOrder(next);
   };
+
+  // Up Next reorder: SortableJS handles touch dragging with a GPU-friendly
+  // fallback clone and smooth sibling transforms. Motion's Reorder was too
+  // heavy for large queues on phones.
+  const upNextListRef = useRef<HTMLOListElement | null>(null);
+  const reorderHandlerRef = useRef(handleReorderTracks);
+  reorderHandlerRef.current = handleReorderTracks;
+  const upNextHasRows = djOpen && step === 'set' && catalogSet.length > 0;
+  useEffect(() => {
+    const list = upNextListRef.current;
+    if (!upNextHasRows || !list) return;
+    const sortable = Sortable.create(list, {
+      animation: 180,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      handle: '.dj-drag-handle',
+      draggable: '.dj-upnext-item',
+      forceFallback: true,
+      fallbackOnBody: true,
+      fallbackTolerance: 3,
+      fallbackClass: 'dj-sortable-fallback',
+      ghostClass: 'dj-sortable-ghost',
+      chosenClass: 'dj-sortable-chosen',
+      dragClass: 'dj-sortable-drag',
+      swapThreshold: 0.65,
+      invertSwap: false,
+      touchStartThreshold: 4,
+      scroll: true,
+      scrollSensitivity: 80,
+      scrollSpeed: 16,
+      bubbleScroll: true,
+      delay: 0,
+      delayOnTouchOnly: false,
+      onStart: () => {
+        haptic('medium');
+        document.body.classList.add('dj-reordering');
+      },
+      onEnd: (evt) => {
+        document.body.classList.remove('dj-reordering');
+        const { oldIndex, newIndex } = evt;
+        if (oldIndex == null || newIndex == null || oldIndex === newIndex) return;
+        const nextIds = Array.from(list.children)
+          .map((el) => (el as HTMLElement).getAttribute('data-song-id'))
+          .filter((id): id is string => Boolean(id));
+        reorderHandlerRef.current(nextIds);
+        haptic('success');
+      },
+    });
+    return () => {
+      document.body.classList.remove('dj-reordering');
+      sortable.destroy();
+    };
+  }, [upNextHasRows]);
 
   // Mirror buildSetTracks so the set picker shows the real expanded count
   // (curated set + matching master-pool songs + added library songs), not the
@@ -769,13 +822,7 @@ export function DjMode(): JSX.Element | null {
                       </div>
                     </div>
                     {catalogSet.length > 0 ? (
-                      <Reorder.Group
-                        axis="y"
-                        as="ol"
-                        values={catalogSet.map((t) => t.songId)}
-                        onReorder={handleReorderTracks}
-                        className="dj-track-list dj-track-list-reorder"
-                      >
+                      <ol ref={upNextListRef} className="dj-track-list dj-track-list-reorder">
                         {catalogSet.map((t, i) => (
                           <UpNextRow
                             key={t.songId}
@@ -796,6 +843,19 @@ export function DjMode(): JSX.Element | null {
                             }}
                             onRemove={() => {
                               haptic('warning');
+                              if (i === catalogIndex) {
+                                const replacement = catalogSet[i + 1];
+                                if (replacement && (catalogPlaying || catalogActuallyPlaying)) {
+                                  // Keep audio audible on touch: if the next track is
+                                  // preloaded, start it inside this same tap gesture.
+                                  const primed = primeTrack(replacement.songId);
+                                  if (isTouchDevice() && !primed) {
+                                    setCatalogPlaying(false);
+                                    setCatalogActuallyPlaying(false);
+                                  }
+                                }
+                                setCatalogActuallyPlaying(false);
+                              }
                               setCatalogSet((prev) => prev.filter((_, j) => j !== i));
                               setCatalogIndex((idx) => {
                                 if (i < idx) return idx - 1;
@@ -811,7 +871,7 @@ export function DjMode(): JSX.Element | null {
                             onMove={(delta) => moveCatalogTrack(i, delta)}
                           />
                         ))}
-                      </Reorder.Group>
+                      </ol>
                     ) : (
                       <ol className="dj-track-list">
                         {(activeCatalogSet?.tracks ?? []).slice(0, 12).map((t, i) => (
@@ -942,32 +1002,13 @@ function UpNextRow({
   onRemove,
   onMove,
 }: UpNextRowProps): JSX.Element {
-  const dragControls = useDragControls();
-  const [dragging, setDragging] = useState(false);
   const showHook = hookMode && !track.playFull;
   const rangeLabel = showHook
     ? `${range.entrySec}s–${range.exitSec}s${range.custom ? ' · custom' : ''}`
     : 'full';
 
   return (
-    <Reorder.Item
-      as="li"
-      value={track.songId}
-      dragListener={false}
-      dragControls={dragControls}
-      drag="y"
-      dragMomentum={false}
-      dragElastic={0.06}
-      layout
-      transition={{ type: 'spring', stiffness: 620, damping: 38, mass: 0.7 }}
-      initial={{ opacity: 0, y: 12, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      whileHover={{ y: -2 }}
-      whileDrag={{ scale: 1.045, rotate: -0.5, zIndex: 30 }}
-      onDragStart={() => { setDragging(true); haptic('medium'); }}
-      onDragEnd={() => { setDragging(false); haptic('success'); }}
-      className={`dj-track-card dj-upnext-item ${isCurrent ? 'is-current' : ''} ${dragging ? 'is-dragging' : ''}`}
-    >
+    <li data-song-id={track.songId} className={`dj-track-card dj-upnext-item ${isCurrent ? 'is-current' : ''}`}>
       <button type="button" className="dj-track-main" onClick={onPlay} aria-label={`Play ${track.title}`}>
         <span className="dj-track-index">{isCurrent && playing ? '▶' : index + 1}</span>
         <span className="dj-track-art-wrap"><img className="dj-track-art" src={`https://i.ytimg.com/vi/${track.youtubeId}/hqdefault.jpg`} alt="" loading="lazy" /></span>
@@ -979,15 +1020,11 @@ function UpNextRow({
       </button>
       <div className="dj-track-actions" aria-label={`Actions for ${track.title}`}>
         <span
-          className={`dj-drag-handle ${dragging ? 'is-dragging' : ''}`}
+          className="dj-drag-handle"
           role="button"
           tabIndex={0}
           aria-label={`Reorder ${track.title}. Drag, or press arrow up or arrow down.`}
           title="Drag to reorder"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            dragControls.start(e);
-          }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowUp') { e.preventDefault(); onMove(-1); }
             else if (e.key === 'ArrowDown') { e.preventDefault(); onMove(1); }
@@ -997,7 +1034,7 @@ function UpNextRow({
         </span>
         <button type="button" className="dj-track-action-btn danger" aria-label="Remove from queue" onClick={(e) => { e.stopPropagation(); onRemove(); }}>✕</button>
       </div>
-    </Reorder.Item>
+    </li>
   );
 }
 
