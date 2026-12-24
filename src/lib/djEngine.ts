@@ -11,6 +11,8 @@ export interface DjCategory {
   tagline: string;
   moodKey: string;
   gradient: string;
+  /** Solid accent used for the full-screen DJ vibe background. */
+  solid: string;
   /** Energy envelope from opening to close, on a 0..1 scale. */
   arc: number[];
   description: string;
@@ -22,7 +24,8 @@ export const DJ_CATEGORIES: DjCategory[] = [
     label: 'Party',
     tagline: 'Lift the room, peak late',
     moodKey: 'party',
-    gradient: 'linear-gradient(135deg,#ff5f6d,#ffc371)',
+    gradient: 'linear-gradient(135deg,#C8FF00E6,#A6E85A)',
+    solid: '#C8FF00E6',
     arc: [0.55, 0.68, 0.8, 0.9, 1, 0.98, 0.94, 0.9],
     description: 'Opens upbeat, builds to a peak and keeps the last stretch moving.',
   },
@@ -31,7 +34,8 @@ export const DJ_CATEGORIES: DjCategory[] = [
     label: 'Workout',
     tagline: 'Build, push, finish strong',
     moodKey: 'workout',
-    gradient: 'linear-gradient(135deg,#f83600,#f9d423)',
+    gradient: 'linear-gradient(135deg,#FFB86BE6,#FF8FA3)',
+    solid: '#FF7A59E6',
     arc: [0.62, 0.72, 0.82, 0.9, 0.96, 1, 0.96, 0.92],
     description: 'Starts steady, climbs through the middle and ends on a high-energy push.',
   },
@@ -40,7 +44,8 @@ export const DJ_CATEGORIES: DjCategory[] = [
     label: 'Drive',
     tagline: 'Forward motion for the road',
     moodKey: 'commute',
-    gradient: 'linear-gradient(135deg,#2193b0,#6dd5ed)',
+    gradient: 'linear-gradient(135deg,#7FE7D6E6,#7FC8FF)',
+    solid: '#00E5C7E6',
     arc: [0.5, 0.6, 0.68, 0.78, 0.82, 0.8, 0.72, 0.64],
     description: 'Smooth opening, a cruising middle and a gentle wind-down.',
   },
@@ -49,7 +54,8 @@ export const DJ_CATEGORIES: DjCategory[] = [
     label: 'Throwbacks',
     tagline: 'Older favourites, new order',
     moodKey: 'party',
-    gradient: 'linear-gradient(135deg,#8e2de2,#4a00e0)',
+    gradient: 'linear-gradient(135deg,#D6A8FFE6,#FFB3D9)',
+    solid: '#C86BFFE6',
     arc: [0.6, 0.7, 0.8, 0.88, 0.92, 0.88, 0.82, 0.76],
     description: 'Prefers tracks released before 2010 (when a year is tagged).',
   },
@@ -58,7 +64,8 @@ export const DJ_CATEGORIES: DjCategory[] = [
     label: 'Chill',
     tagline: 'Easy energy, no rush',
     moodKey: 'chill',
-    gradient: 'linear-gradient(135deg,#43cea2,#185a9d)',
+    gradient: 'linear-gradient(135deg,#9BEF9BE6,#7FE7C4)',
+    solid: '#62F28AE6',
     arc: [0.4, 0.46, 0.5, 0.52, 0.5, 0.46, 0.42, 0.38],
     description: 'Low-key throughout with small energy changes and a soft landing.',
   },
@@ -67,7 +74,8 @@ export const DJ_CATEGORIES: DjCategory[] = [
     label: 'Focus',
     tagline: 'Steady, low-distraction flow',
     moodKey: 'focus',
-    gradient: 'linear-gradient(135deg,#4b6cb7,#182848)',
+    gradient: 'linear-gradient(135deg,#9FD3FFE6,#AEE8D8)',
+    solid: '#59B8FFE6',
     arc: [0.36, 0.38, 0.4, 0.42, 0.42, 0.4, 0.38, 0.36],
     description: 'Keeps energy consistent and avoids sharp peaks.',
   },
@@ -76,7 +84,8 @@ export const DJ_CATEGORIES: DjCategory[] = [
     label: 'Sleep',
     tagline: 'Wind down gently',
     moodKey: 'sleep',
-    gradient: 'linear-gradient(135deg,#2c3e50,#4ca1af)',
+    gradient: 'linear-gradient(135deg,#B9C8FFE6,#D3C2FF)',
+    solid: '#8FA2FFE6',
     arc: [0.36, 0.34, 0.32, 0.3, 0.28, 0.26, 0.24, 0.2],
     description: 'Starts quiet and gradually settles.',
   },
@@ -85,7 +94,8 @@ export const DJ_CATEGORIES: DjCategory[] = [
     label: 'Heartbreak',
     tagline: 'Let it feel, then breathe',
     moodKey: 'sad',
-    gradient: 'linear-gradient(135deg,#606c88,#3f4c6b)',
+    gradient: 'linear-gradient(135deg,#FFB7CFE6,#D7B8FF)',
+    solid: '#FF7FCFE6',
     arc: [0.46, 0.48, 0.5, 0.54, 0.5, 0.46, 0.4, 0.36],
     description: 'Gentle, emotional sequencing with a soft close.',
   },

@@ -202,8 +202,7 @@ button {
   background: none;
   color: inherit;
   cursor: pointer;
-  transition: transform 0.22s var(--spring), opacity 0.18s ease, background-color 0.22s ease, color 0.22s ease,
-    filter 0.22s ease;
+  transition: transform 0.22s var(--spring), opacity 0.18s ease, background-color 0.22s ease, color 0.22s ease, filter 0.22s ease;
 }
 
 button:active {

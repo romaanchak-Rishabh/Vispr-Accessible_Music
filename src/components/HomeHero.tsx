@@ -12,7 +12,6 @@ import {
   ShuffleIcon,
   MagnifyingGlassIcon,
   GearIcon,
-  ChevronRightIcon,
 } from './Icons';
 
 function getGreeting(): string {
@@ -142,17 +141,14 @@ export function HomeHero(): JSX.Element {
           aria-label="Open AI DJ to build a set from your library"
         >
           <span className="home-dj-orb" aria-hidden="true">
-            <SparklesIcon size={24} />
+            <SparklesIcon size={20} />
           </span>
           <span className="home-dj-copy">
             <span className="home-kicker">AI DJ</span>
             <strong>Build a set for the moment</strong>
-            <small>
-              Mood, genre, language or a seed song. Edit the queue before you play.
-            </small>
           </span>
           <span className="home-dj-cta">
-            Open AI DJ <ChevronRightIcon size={18} />
+            Open AI DJ
           </span>
         </button>
       </div>

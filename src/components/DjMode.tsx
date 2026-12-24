@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { loadCuratedCatalog, type CuratedCatalogTrack, type CuratedSet } from '../lib/curatedCatalog';
+import { YouTubeEmbed } from './YouTubeEmbed';
 import { useLibrary } from '../store/library';
 import { usePlayer } from '../store/player';
 import { useUI } from '../store/ui';
-import { useDj, getDjLibraryFacets, type DjSession } from '../store/dj';
-import { DJ_CATEGORIES, energyForCategory, inferTrackEnergy, energyLabel } from '../lib/djEngine';
+import { useDj, type DjSession } from '../store/dj';
+import { DJ_CATEGORIES, inferTrackEnergy, energyLabel } from '../lib/djEngine';
 import { getTrackProfile } from '../lib/classifier';
 import { Artwork } from './Artwork';
 import { formatArtist } from '../types';
-import { ChevronLeftIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, QueueIcon, SpinnerIcon, MusicNoteIcon, HeartFillIcon, TrashIcon, LockIcon, ChevronDownIcon, SearchIcon, CloseIcon } from './Icons';
+import { ChevronLeftIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SpinnerIcon, MusicNoteIcon, TrashIcon, LockIcon, SearchIcon, CloseIcon, ShuffleIcon } from './Icons';
 
 function categoryFor(id: string) {
   return DJ_CATEGORIES.find((c) => c.id === id) ?? DJ_CATEGORIES[0];
@@ -18,49 +21,67 @@ export function DjMode(): JSX.Element | null {
   const djOpen = useUI((s) => s.djOpen);
   const closeDj = useUI((s) => s.closeDj);
   const openNowPlaying = useUI((s) => s.openNowPlaying);
-  const toggleQueue = useUI((s) => s.toggleQueue);
   const showToast = useUI((s) => s.showToast);
 
   const status = useLibrary((s) => s.status);
   const tracks = useLibrary((s) => s.tracks);
-  const playlists = useLibrary((s) => s.playlists);
   const byId = useLibrary((s) => s.byId);
 
   const categoryId = useDj((s) => s.categoryId);
-  const custom = useDj((s) => s.custom);
-  const seed = useDj((s) => s.seed);
   const controls = useDj((s) => s.controls);
   const session = useDj((s) => s.session);
   const generate = useDj((s) => s.generate);
   const regenerate = useDj((s) => s.regenerate);
   const setCategory = useDj((s) => s.setCategory);
-  const setCustom = useDj((s) => s.setCustom);
-  const setSeed = useDj((s) => s.setSeed);
-  const clearSeed = useDj((s) => s.clearSeed);
-  const moreFamiliar = useDj((s) => s.moreFamiliar);
-  const moreEnergetic = useDj((s) => s.moreEnergetic);
-  const slower = useDj((s) => s.slower);
   const keepTrack = useDj((s) => s.keepTrack);
   const removeTrack = useDj((s) => s.removeTrack);
-  const resetControls = useDj((s) => s.resetControls);
-  const startSession = useDj((s) => s.startSession);
 
   const playerTrack = usePlayer((s) => s.queue[s.index]);
   const isPlaying = usePlayer((s) => s.isPlaying);
   const togglePlay = usePlayer((s) => s.togglePlay);
   const next = usePlayer((s) => s.next);
   const previous = usePlayer((s) => s.previous);
-  const queueLength = usePlayer((s) => s.queue.length);
 
-  const [seedQuery, setSeedQuery] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [showAllFilters, setShowAllFilters] = useState(false);
   const [step, setStep] = useState<'vibe' | 'refine' | 'set'>(() => (useDj.getState().session ? 'set' : 'vibe'));
   const [isGenerating, setIsGenerating] = useState(false);
+  const [introPhase, setIntroPhase] = useState<'vinyl' | 'ready'>('vinyl');
+  const [catalogSets, setCatalogSets] = useState<CuratedSet[]>([]);
+  const [catalogSongs, setCatalogSongs] = useState<CuratedCatalogTrack[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [selectedSetIds, setSelectedSetIds] = useState<string[]>([]);
+  const [extraTrackIds, setExtraTrackIds] = useState<string[]>([]);
+  const [libQuery, setLibQuery] = useState('');
+  const [catalogSet, setCatalogSet] = useState<CuratedCatalogTrack[]>([]);
+  const [catalogIndex, setCatalogIndex] = useState(0);
+  const [catalogPlaying, setCatalogPlaying] = useState(false);
+  const [catalogActuallyPlaying, setCatalogActuallyPlaying] = useState(false);
+  const [playHookOnly, setPlayHookOnly] = useState(true);
+  const [crossfadeOn, setCrossfadeOn] = useState(false);
+  const [shuffleFlash, setShuffleFlash] = useState(false);
+
+  // Load Vispr handpicked curated sets.
+  useEffect(() => {
+    if (!djOpen) return;
+    let cancelled = false;
+    setCatalogLoading(true);
+    loadCuratedCatalog()
+      .then((data) => { if (!cancelled) { setCatalogSets(data.sets); setCatalogSongs((data as any).songs ?? []); } })
+      .catch(() => { /* ignore */ })
+      .finally(() => { if (!cancelled) setCatalogLoading(false); });
+    return () => { cancelled = true; };
+  }, [djOpen]);
+
+  // Vinyl intro on open.
+  useEffect(() => {
+    if (!djOpen) { setIntroPhase('vinyl'); return; }
+    setIntroPhase('vinyl');
+    const t = window.setTimeout(() => setIntroPhase('ready'), 1200);
+    return () => window.clearTimeout(t);
+  }, [djOpen]);
 
   useEffect(() => {
     if (djOpen && status === 'ready' && tracks.length > 0 && !useDj.getState().session) {
-      setStep('vibe'); // step-by-step: user picks vibe first (like NAUX flow)
+      setStep('vibe'); // step-by-step: user picks vibe first
     }
   }, [djOpen, status, tracks.length]);
 
@@ -71,41 +92,227 @@ export function DjMode(): JSX.Element | null {
     return () => window.removeEventListener('keydown', onKey);
   }, [djOpen, closeDj]);
 
-  const facets = useMemo(() => getDjLibraryFacets(tracks), [tracks]);
-  const seedResults = useMemo(() => {
-    const q = seedQuery.trim().toLowerCase();
-    if (!q) return { tracks: tracks.slice(0, 4), artists: [] as string[], playlists: playlists.slice(0, 3) };
-    return {
-      tracks: tracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q)).slice(0, 6),
-      artists: [...new Set(tracks.map((t) => t.artist))].filter((a) => a.toLowerCase().includes(q)).slice(0, 4),
-      playlists: playlists.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 4),
-    };
-  }, [seedQuery, tracks, playlists]);
 
-  if (!djOpen) return null;
 
   const category = categoryFor(categoryId);
-  const libraryEmpty = status !== 'ready' || tracks.length === 0;
+  const libraryEmpty = (status !== 'ready' || tracks.length === 0) && catalogSets.length === 0 && !catalogLoading;
   const estimatedMinutes = session
     ? Math.max(1, Math.round(session.trackIds.reduce((sum, id) => sum + ((byId[id]?.duration ?? 0) > 0 ? (byId[id]!.duration ?? 0) / 60 : 3.5), 0)))
     : 0;
 
+  const SET_RULES: Record<string, string[]> = {
+    party: ['punjabi-party', 'hindi-dance', 'generic-punjabi-party', 'generic-hindi-punjabi', 'generic-hindi-dance', 'punjabi-wedding', 'diwali'],
+    workout: ['punjabi-gym', 'punjabi-party', 'hindi-dance', 'english-edm', 'generic-punjabi-party'],
+    drive: ['hindi-retro', 'english-pop', 'hindi-romantic', 'generic-english-pop', 'generic-hindi-retro'],
+    throwbacks: ['hindi-retro', 'generic-hindi-retro', 'diwali'],
+    chill: ['hindi-romantic', 'hindi-sufi', 'english-pop', 'generic-english-pop'],
+    focus: ['hindi-sufi', 'hindi-romantic', 'english-pop', 'generic-english-pop'],
+    sleep: ['hindi-romantic', 'hindi-sufi'],
+    sad: ['hindi-romantic', 'hindi-sufi'],
+  };
+
+  const setsForCategory = (catId: string, sets: CuratedSet[]): CuratedSet[] => {
+    const prefs = SET_RULES[catId.toLowerCase()] ?? [];
+    const picked: CuratedSet[] = [];
+    const seen = new Set<string>();
+    const norm = (id: string) => id.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    for (const p of prefs) {
+      const found = sets.find((x) => x.id === p);
+      if (found && !seen.has(norm(found.id))) { picked.push(found); seen.add(norm(found.id)); }
+    }
+    // always offer all-in-one as an option at the end (deduped)
+    for (const extraId of ['all-in-one', 'all in one']) {
+      const found = sets.find((x) => norm(x.id) === norm(extraId));
+      if (found && !seen.has(norm(found.id))) { picked.push(found); seen.add(norm(found.id)); }
+    }
+    // de-dupe by normalized label too (hides duplicate generic variants like "all in one")
+    const byLabel = new Set<string>();
+    return picked.filter((x) => {
+      const k = norm(x.label);
+      if (byLabel.has(k)) return false;
+      byLabel.add(k);
+      return true;
+    });
+  };
+
+  const matchSetForCategory = (catId: string, sets: CuratedSet[]): CuratedSet | null => {
+    const filtered = setsForCategory(catId, sets);
+    return filtered[0] ?? null;
+  };
+
+  const activeCatalogSet = useMemo(() => {
+    if (catalogSets.length === 0) return null;
+    const explicit = selectedSetIds.length > 0 ? catalogSets.find((x) => selectedSetIds.includes(x.id)) : null;
+    return explicit ?? matchSetForCategory(categoryId, catalogSets);
+  }, [catalogSets, selectedSetIds, categoryId]);
+
+  useEffect(() => {
+    if (catalogSets.length === 0) return;
+    const match = matchSetForCategory(categoryId, catalogSets);
+    if (match) {
+      setSelectedSetIds([match.id]);
+      setCatalogSet([]);
+      setCatalogIndex(0);
+      setCatalogPlaying(false);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryId, catalogSets.length]);
+
+  const libraryToCatalogTracks = (ids: string[]): CuratedCatalogTrack[] => {
+    const out: CuratedCatalogTrack[] = [];
+    for (const id of ids) {
+      const t = byId[id];
+      if (!t) continue;
+      const yt = (t as any).youtubeId || ((t as any).id?.startsWith?.('y-') ? (t as any).id.slice(2) : '');
+      if (!yt) continue;
+      out.push({
+        songId: `lib-${t.id}`,
+        title: t.title || 'Unknown',
+        artist: t.artist || 'Unknown Artist',
+        youtubeId: String(yt),
+        durationSec: t.duration || 0,
+        entrySec: 0,
+        exitSec: 0,
+        playFull: true,
+        era: String(t.year ?? ''),
+        language: (t as any).language ?? '',
+        subtype: (t as any).genre1 ?? '',
+        energy: 5,
+        tags: [],
+        style: 'library',
+      });
+    }
+    return out;
+  };
+
+  const vibeSongMatches = (catId: string, t: CuratedCatalogTrack): boolean => {
+    const lang = t.language.toLowerCase();
+    const sub = t.subtype.toLowerCase();
+    const rules: Record<string, { langs?: string[]; subs?: string[] }> = {
+      party: { langs: ['hindi', 'punjabi'], subs: ['dance', 'party', 'hiphop', 'wedding', 'pop', 'punjabi'] },
+      workout: { langs: ['hindi', 'punjabi', 'english'], subs: ['gym', 'dance', 'party', 'hiphop', 'edm'] },
+      drive: { langs: ['hindi', 'english', 'punjabi'], subs: ['retro', 'romantic', 'pop', 'dance', 'sufi'] },
+      throwbacks: { langs: ['hindi'], subs: ['retro'] },
+      chill: { langs: ['hindi', 'english'], subs: ['romantic', 'sufi', 'pop', 'retro'] },
+      focus: { langs: ['hindi', 'english'], subs: ['sufi', 'romantic', 'pop', 'retro'] },
+      sleep: { langs: ['hindi', 'english'], subs: ['romantic', 'sufi'] },
+      sad: { langs: ['hindi', 'english'], subs: ['romantic', 'sufi'] },
+    };
+    const r = rules[catId.toLowerCase()];
+    if (!r) return true;
+    const langOk = !r.langs || r.langs.includes(lang);
+    const subOk = !r.subs || r.subs.includes(sub);
+    // for throwbacks/sad/sleep be stricter
+    if (catId === 'throwbacks') return lang === 'hindi' && sub === 'retro';
+    if (catId === 'sad' || catId === 'sleep') return langOk && subOk;
+    return langOk && subOk;
+  };
+
+  const buildSetTracks = (setIds: string[]): CuratedCatalogTrack[] => {
+    const ids = setIds.length > 0 ? setIds : (activeCatalogSet ? [activeCatalogSet.id] : []);
+    const picked = ids.map((id) => catalogSets.find((x) => x.id === id)).filter(Boolean) as CuratedSet[];
+    const seen = new Set<string>();
+    const base: CuratedCatalogTrack[] = [];
+    for (const set of picked) {
+      for (const t of set.tracks) { if (seen.has(t.songId)) continue; seen.add(t.songId); base.push(t); }
+    }
+    // expand from full master song pool (much more than 30) but only vibe-matching
+    const pool = catalogSongs.length > 0 ? catalogSongs : catalogSets.flatMap((x) => x.tracks);
+    const extra: CuratedCatalogTrack[] = [];
+    for (const t of pool) {
+      if (seen.has(t.songId)) continue;
+      if (!vibeSongMatches(categoryId, t)) continue;
+      seen.add(t.songId);
+      extra.push(t);
+    }
+    const extrasFromLib = libraryToCatalogTracks(extraTrackIds);
+    for (const t of extrasFromLib) { if (!seen.has(t.songId)) { seen.add(t.songId); base.push(t); } }
+    return [...base, ...extra];
+  };
+
+  const applyCatalogSet = (setIds?: string[]): void => {
+    const ids = setIds && setIds.length > 0 ? setIds : (selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
+    if (ids.length === 0) return;
+    setSelectedSetIds(ids);
+    const tracksBuilt = buildSetTracks(ids);
+    setCatalogSet(tracksBuilt);
+    setCatalogIndex(0);
+    setCatalogPlaying(false);
+    setCatalogActuallyPlaying(false);
+  };
+
+  const toggleSetSelection = (id: string): void => {
+    setSelectedSetIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  };
+
+  if (!djOpen) return null;
+
   const handleStart = (): void => {
-    if (startSession()) { closeDj(); showToast('AI DJ set started'); }
+    if (catalogSets.length > 0) {
+      if (catalogSet.length === 0) applyCatalogSet(selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
+      else { setCatalogIndex(0); }
+      setCatalogActuallyPlaying(false);
+      setCatalogPlaying(true);
+      showToast('Playing curated set');
+      return;
+    }
+    const session = useDj.getState().session;
+    if (session) {
+      const tracks = useLibrary.getState().byId ? session.trackIds.map((id) => useLibrary.getState().byId[id]).filter((t) => !!t) : [];
+      if (tracks.length > 0) {
+        usePlayer.getState().playTracks(tracks, 0, `AI DJ · ${session.label}`);
+        showToast('AI DJ set started playing');
+      }
+    }
   };
   const generateAndOpenSet = (): void => {
     setIsGenerating(true);
     setStep('set');
-    window.setTimeout(() => { generate(); setIsGenerating(false); }, 220);
+    window.setTimeout(() => {
+      if (catalogSets.length > 0) {
+        const ids = selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []);
+        setSelectedSetIds(ids);
+        const built = buildSetTracks(ids);
+        // shuffle so it doesn't always start the same
+        for (let i = built.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [built[i], built[j]] = [built[j], built[i]]; }
+        setCatalogSet(built);
+        setCatalogIndex(0);
+        setCatalogActuallyPlaying(false);
+        setCatalogPlaying(true);
+        setIsGenerating(false);
+        return;
+      }
+      generate();
+      setIsGenerating(false);
+    }, 220);
   };
   const regenerateWithSkeleton = (): void => {
     setIsGenerating(true);
-    window.setTimeout(() => { regenerate(); setIsGenerating(false); }, 180);
+    window.setTimeout(() => {
+      if (catalogSets.length > 0) {
+        const keep = selectedSetIds[0] || activeCatalogSet?.id; const others = catalogSets.filter((x) => x.id !== keep);
+        const next = others.length > 0 ? others[Math.floor(Math.random() * others.length)] : activeCatalogSet;
+        applyCatalogSet(next ? [next.id] : undefined); setIsGenerating(false); return;
+      }
+      regenerate(); setIsGenerating(false);
+    }, 180);
   };
-
   return (
-    <div className="dj-overlay" role="dialog" aria-modal="true" aria-label="AI DJ">
-      <div className="dj-aurora" aria-hidden="true" />
+    <div className="dj-overlay dj-overlay-v2" role="dialog" aria-modal="true" aria-label="AI DJ" style={{ ['--dj-vibe' as any]: (category as any).solid || '#C8FF00E6', ['--dj-fg' as any]: '#F5F2ED', ['--dj-muted' as any]: 'rgba(245,242,237,0.72)', ['--dj-surface' as any]: 'rgba(255,255,255,0.07)', ['--dj-surface-strong' as any]: 'rgba(255,255,255,0.14)', ['--dj-border' as any]: 'rgba(255,255,255,0.14)' }}>
+      <div className="dj-v2-bg" aria-hidden="true" />
+      <AnimatePresence>
+        {introPhase === 'vinyl' && (
+          <motion.div className="dj-vinyl-intro" aria-label="Starting AI DJ" role="status" initial={{ opacity: 1 }} exit={{ opacity: 0, scale: 1.04 }} transition={{ duration: 0.45, ease: 'easeOut' }}>
+            <motion.div className="dj-vinyl-disc" initial={{ scale: 0.2, rotate: -40, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} exit={{ scale: 1.4, opacity: 0 }} transition={{ type: 'spring', stiffness: 180, damping: 18 }}>
+              <div className="dj-vinyl-grooves" />
+              <div className="dj-vinyl-label"><SparklesIcon size={30} /></div>
+              <div className="dj-vinyl-hole" />
+            </motion.div>
+            <motion.p className="dj-vinyl-intro-text" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.15 }}>AI DJ</motion.p>
+            <motion.p className="dj-vinyl-intro-sub" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.25 }}>Mixing your set</motion.p>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="dj-shell">
         <header className="dj-header">
           <button className="dj-exit-btn" onClick={closeDj} aria-label="Exit AI DJ and return to your music">
@@ -119,10 +326,7 @@ export function DjMode(): JSX.Element | null {
               <div className="dj-brand-sub">Uses only music already in your library</div>
             </div>
           </div>
-          <button className="dj-header-queue-btn" onClick={() => toggleQueue()} aria-label={`Open now playing queue (${queueLength} tracks)`}>
-            <QueueIcon size={19} />
-            <span>Queue</span>
-          </button>
+
         </header>
 
         <div className="dj-scroll">
@@ -138,7 +342,7 @@ export function DjMode(): JSX.Element | null {
               <div style={{ gridColumn: '1 / -1' }}>
                 <div className="dj-steps" aria-label="AI DJ steps">
                   <button type="button" className={`dj-step-pill ${step === 'vibe' ? 'is-active' : 'is-done'}`} onClick={() => setStep('vibe')}><span className="dj-step-num">1</span> Pick vibe</button>
-                  <button type="button" className={`dj-step-pill ${step === 'refine' ? 'is-active' : step === 'set' ? 'is-done' : ''}`} onClick={() => setStep('refine')}><span className="dj-step-num">2</span> Refine</button>
+                  <button type="button" className={`dj-step-pill ${step === 'refine' ? 'is-active' : step === 'set' ? 'is-done' : ''}`} onClick={() => setStep('refine')}><span className="dj-step-num">2</span> Pick sets</button>
                   <button type="button" className={`dj-step-pill ${step === 'set' ? 'is-active' : ''}`} onClick={() => { if (session) setStep('set'); else generateAndOpenSet(); }}><span className="dj-step-num">3</span> Your set</button>
                 </div>
               </div>
@@ -150,7 +354,7 @@ export function DjMode(): JSX.Element | null {
                       <span className="dj-step">1</span>
                       <div>
                         <h2>Pick a vibe</h2>
-                        <p>Choose the mood first. Then refine or generate your set.</p>
+                        <p>Choose the mood. Then pick sets and songs on the next step.</p>
                       </div>
                     </div>
                     <div className="dj-category-grid" role="group" aria-label="Vibe categories">
@@ -163,198 +367,297 @@ export function DjMode(): JSX.Element | null {
                     </div>
                     <p className="dj-category-desc">{category.description}</p>
                     <div className="dj-step-actions">
-                      <button type="button" className="ds-btn ds-btn-primary" onClick={() => setStep('refine')}>Continue</button>
+                      <button type="button" className="ds-btn ds-btn-primary" onClick={() => setStep('refine')}>Next: pick sets</button>
                       <button type="button" className="ds-btn ds-btn-glass" onClick={generateAndOpenSet}><SparklesIcon size={16} /> Make my set now</button>
                     </div>
                   </section>
                 )}
 
                 {step === 'refine' && (
-                  <>
-                    <section className="dj-panel">
-                      <div className="dj-panel-heading compact">
-                        <span className="dj-step">2</span>
-                        <div>
-                          <h2>Focus your library</h2>
-                          <p>Only tags actually present in your music are shown.</p>
-                        </div>
+                  <section className="dj-panel">
+                    <div className="dj-panel-heading compact">
+                      <span className="dj-step">2</span>
+                      <div>
+                        <h2>Pick sets & songs</h2>
+                        <p>Select one or more sets, then optionally add songs from your library.</p>
                       </div>
-                      <div className="dj-filter-group">
-                        <span className="dj-filter-label">Energy feel</span>
-                        <div className="dj-chip-row">
-                          {[{ value: 'high', label: 'High energy' }, { value: 'medium', label: 'Balanced' }, { value: 'low', label: 'Low / slower' }].map((opt) => {
-                            const active = custom?.kind === 'energy' && custom.value === opt.value;
-                            return <button key={opt.value} type="button" className={`ds-chip ${active ? 'active' : ''}`} aria-pressed={active} onClick={() => setCustom(active ? null : { kind: 'energy', value: opt.value, label: opt.label })}>{opt.label}</button>;
+                    </div>
+
+                    <div className="dj-filter-group" style={{ marginTop: 4 }}>
+                      <span className="dj-filter-label">Sets (select multiple)</span>
+                      <div className="dj-set-picker" aria-label="Choose curated sets">
+                        {setsForCategory(categoryId, catalogSets).map((set) => {
+                          const active = selectedSetIds.includes(set.id) || (selectedSetIds.length === 0 && activeCatalogSet?.id === set.id);
+                          return (
+                            <button key={set.id} type="button" className={`dj-set-pill ${active ? 'is-active' : ''}`} onClick={() => toggleSetSelection(set.id)} aria-pressed={active} title={set.description}>{set.label} <span className="ds-chip-count">{set.tracks.length}</span></button>
+                          );
+                        })}
+                      </div>
+                      <p className="dj-category-desc" style={{ marginTop: 6 }}>Pick more than one set for a longer mix.</p>
+                    </div>
+
+                    <div className="dj-filter-group" style={{ marginTop: 14 }}>
+                      <span className="dj-filter-label">Add songs from your library (optional)</span>
+                      <div className="dj-search-wrap">
+                        <SearchIcon size={18} />
+                        <input className="dj-search-input" type="search" placeholder="Search your library to add songs..." value={libQuery} onChange={(e) => setLibQuery(e.target.value)} aria-label="Search library songs to add" />
+                        {libQuery && <button type="button" className="dj-clear-btn" onClick={() => setLibQuery('')} aria-label="Clear library search"><CloseIcon size={15} /></button>}
+                      </div>
+                      {libQuery.trim() && (
+                        <div className="dj-seed-results" role="listbox" aria-label="Library search results">
+                          {tracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(libQuery.trim().toLowerCase())).slice(0, 8).map((t) => {
+                            const added = extraTrackIds.includes(t.id);
+                            const hasYt = Boolean((t as any).youtubeId || String((t as any).id || '').startsWith('y-'));
+                            return (
+                              <button key={t.id} type="button" className={`dj-seed-result ${added ? 'is-selected' : ''}`} onClick={() => setExtraTrackIds((prev) => prev.includes(t.id) ? prev.filter((x)=>x!==t.id) : [...prev, t.id])} aria-pressed={added}>
+                                <MusicNoteIcon size={16} />
+                                <span><strong>{t.title}</strong><small>{t.artist}{!hasYt ? ' · local file' : ''}</small></span>
+                                <span style={{ marginLeft: 'auto', fontWeight: 800 }}>{added ? 'Added' : 'Add'}</span>
+                              </button>
+                            );
                           })}
                         </div>
-                      </div>
-                      {facets.genres.length > 0 && (
-                        <div className="dj-filter-group">
-                          <span className="dj-filter-label">Genre</span>
-                          <div className="dj-chip-row">
-                            {(showAllFilters ? facets.genres : facets.genres.slice(0, 5)).map((g) => {
-                              const active = custom?.kind === 'genre' && custom.value === g.value;
-                              return <button key={g.value} type="button" className={`ds-chip ${active ? 'active' : ''}`} aria-pressed={active} onClick={() => setCustom(active ? null : { kind: 'genre', value: g.value, label: g.label })}>{g.label} <span className="ds-chip-count">{g.count}</span></button>;
-                            })}
-                          </div>
+                      )}
+                      {extraTrackIds.length > 0 && (
+                        <div className="dj-seed-pills" style={{ marginTop: 8 }}>
+                          {extraTrackIds.map((id) => {
+                            const t = byId[id];
+                            if (!t) return null;
+                            return <button key={id} type="button" className="dj-seed-pill" onClick={() => setExtraTrackIds((prev) => prev.filter((x)=>x!==id))} aria-label={`Remove ${t.title}`}>{t.title} <CloseIcon size={14} /></button>;
+                          })}
+                          <span className="dj-category-desc">{extraTrackIds.length} song(s) added</span>
                         </div>
                       )}
-                      {facets.languages.length > 0 && (
-                        <div className="dj-filter-group">
-                          <span className="dj-filter-label">Language</span>
-                          <div className="dj-chip-row">
-                            {(showAllFilters ? facets.languages : facets.languages.slice(0, 4)).map((l) => {
-                              const active = custom?.kind === 'language' && custom.value === l.value;
-                              return <button key={l.value} type="button" className={`ds-chip ${active ? 'active' : ''}`} aria-pressed={active} onClick={() => setCustom(active ? null : { kind: 'language', value: l.value, label: l.label })}>{l.label} <span className="ds-chip-count">{l.count}</span></button>;
-                            })}
-                          </div>
-                        </div>
-                      )}
-                      {(facets.genres.length > 5 || facets.languages.length > 4) && (
-                        <button type="button" className="dj-text-btn" onClick={() => setShowAllFilters((v) => !v)}>{showAllFilters ? 'Show fewer filters' : 'Show all filters'} <ChevronDownIcon size={15} /></button>
-                      )}
-                      {custom && <button type="button" className="dj-text-btn" onClick={() => setCustom(null)}><CloseIcon size={14} /> Clear "{custom.label}" filter</button>}
-                    </section>
+                    </div>
 
-                    <section className="dj-panel">
-                      <div className="dj-panel-heading compact">
-                        <span className="dj-step">3</span>
-                        <div>
-                          <h2>Optional seed</h2>
-                          <p>Start from a song, artist or playlist you already have.</p>
-                        </div>
-                      </div>
-                      {seed ? (
-                        <div className="dj-seed-pill">
-                          <span><small>Seed - {seed.kind}</small><strong>{seed.label}</strong></span>
-                          <button type="button" className="dj-icon-btn" onClick={clearSeed} aria-label="Clear seed"><CloseIcon size={16} /></button>
-                        </div>
-                      ) : (
-                        <button type="button" className="dj-seed-open" onClick={() => setSearchOpen((v) => !v)} aria-expanded={searchOpen}><SearchIcon size={17} /> Choose a seed track, artist or playlist</button>
-                      )}
-                      {(searchOpen || !seed) && !seed && (
-                        <div className="dj-seed-search">
-                          <div className="dj-search-wrap">
-                            <SearchIcon size={17} />
-                            <input type="search" className="dj-search-input" placeholder="Search your library." value={seedQuery} onChange={(e) => setSeedQuery(e.target.value)} aria-label="Search library for a seed" />
-                          </div>
-                          {seedQuery.trim() && (
-                            <div className="dj-seed-results">
-                              {seedResults.playlists.map((p) => (
-                                <button key={p.id} type="button" className="dj-seed-result" onClick={() => { setSeed({ kind: 'playlist', id: p.id, label: p.name }); setSearchOpen(false); setSeedQuery(''); }}>
-                                  <QueueIcon size={16} /><span><strong>{p.name}</strong><small>Playlist - {p.trackIds.length} songs</small></span>
-                                </button>
-                              ))}
-                              {seedResults.artists.map((a) => (
-                                <button key={a} type="button" className="dj-seed-result" onClick={() => { setSeed({ kind: 'artist', id: a.toLowerCase(), label: a }); setSearchOpen(false); setSeedQuery(''); }}>
-                                  <MusicNoteIcon size={16} /><span><strong>{a}</strong><small>Artist</small></span>
-                                </button>
-                              ))}
-                              {seedResults.tracks.map((t) => (
-                                <button key={t.id} type="button" className="dj-seed-result" onClick={() => { setSeed({ kind: 'track', id: t.id, label: t.title }); setSearchOpen(false); setSeedQuery(''); }}>
-                                  <Artwork src={t.artwork} className="dj-seed-art" placeholderSize={18} alt="" />
-                                  <span><strong>{t.title}</strong><small>{formatArtist(t)}</small></span>
-                                </button>
-                              ))}
-                              {seedResults.playlists.length + seedResults.artists.length + seedResults.tracks.length === 0 && <p className="dj-seed-empty">No matching songs, artists or playlists in your library.</p>}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div className="dj-step-actions">
-                        <button type="button" className="ds-btn ds-btn-glass" onClick={() => setStep('vibe')}>Back</button>
-                        <button type="button" className="ds-btn ds-btn-primary" onClick={generateAndOpenSet}><SparklesIcon size={16} /> Make my set</button>
-                      </div>
-                    </section>
-                  </>
+                    <div className="dj-step-actions">
+                      <button type="button" className="ds-btn ds-btn-glass" onClick={() => setStep('vibe')}>Back</button>
+                      <button type="button" className="ds-btn ds-btn-primary" onClick={generateAndOpenSet}><SparklesIcon size={16} /> Make my set</button>
+                    </div>
+                  </section>
                 )}
               </aside>
 
               <main className="dj-stage" aria-label="Generated DJ set" style={{ display: step !== 'set' ? 'none' : undefined }}>
-                <div className="dj-stage-head">
-                  <div>
-                    <span className="dj-kicker">Your set</span>
-                    <h1>{session?.label ?? `${category.label} set`}</h1>
-                    <p className="dj-stage-meta">
-                      {session ? `${session.trackIds.length} tracks` : 'Preparing.'}
-                      {estimatedMinutes > 0 ? ` - about ${estimatedMinutes} min` : ''}
-                      {' - '}local library only
-                    </p>
-                  </div>
-                  <div className="dj-stage-actions">
-                    <button type="button" className="ds-btn ds-btn-glass" onClick={() => setStep('refine')}>Edit choices</button>
-                    <button type="button" className="ds-btn ds-btn-glass" onClick={regenerateWithSkeleton}><SparklesIcon size={17} /> Regenerate</button>
-                    <button type="button" className="ds-btn ds-btn-primary" onClick={handleStart} disabled={!session || session.trackIds.length === 0}><PlayIcon size={18} /> Start set</button>
-                  </div>
-                </div>
+                {catalogSets.length > 0 ? (
+                  <div className="dj-catalog-player">
+                    <div className="dj-stage-head dj-stage-head-compact">
+                      <div>
+                        <span className="dj-kicker">Your set</span>
+                        <h1>{selectedSetIds.length > 1 ? `${selectedSetIds.length} sets mixed` : ((catalogSets.find(x=>selectedSetIds.includes(x.id))?.label) || category.label)}</h1>
+                        <p className="dj-stage-meta">{catalogSet.length || 0} tracks · {playHookOnly ? 'hook mode' : 'full songs'}</p>
+                      </div>
+                      <button type="button" className="ds-btn ds-btn-glass dj-back-top" onClick={() => setStep('refine')}>Back</button>
+                    </div>
 
-                <div className="dj-tune-bar" role="group" aria-label="Fine-tune this set">
-                  <button type="button" className="ds-btn ds-btn-sm ds-btn-glass" onClick={moreFamiliar}><HeartFillIcon size={15} /> More familiar</button>
-                  <button type="button" className="ds-btn ds-btn-sm ds-btn-glass" onClick={moreEnergetic}><SparklesIcon size={15} /> More energetic</button>
-                  <button type="button" className="ds-btn ds-btn-sm ds-btn-glass" onClick={slower}>Slower / lower energy</button>
-                  <button type="button" className="ds-btn ds-btn-sm ds-btn-ghost" onClick={resetControls}>Reset tuning</button>
-                  <span className="dj-tune-state">Familiarity {controls.familiarity > 0 ? `+${Math.round(controls.familiarity * 100)}%` : controls.familiarity < 0 ? `${Math.round(controls.familiarity * 100)}%` : 'balanced'} - Energy aim {energyLabel(energyForCategory(category, custom) + controls.energy * 22)}</span>
-                </div>
-
-                <RefinementStatus session={session} onRetry={regenerateWithSkeleton} />
-
-                {isGenerating && (
-                  <div className="dj-skel is-pulsing" aria-label="Generating your DJ set" role="status">
-                    <div className="dj-skel-skeleton">
-                      {[0, 1, 2, 3, 4].map((i) => (
-                        <div className="dj-skel-row" key={i}>
-                          <div className="dj-skel-art dj-skel-block" />
-                          <div className="dj-skel-lines">
-                            <div className="dj-skel-line dj-skel-block" />
-                            <div className="dj-skel-line short dj-skel-block" />
-                          </div>
+                    <div className="dj-now-card dj-now-card-v2">
+                      <div className="dj-now-media-col">
+                      <div className="dj-now-media-vinyl">
+                        {catalogSet[catalogIndex] ? (
+                          <>
+                            {[0, 1, 2, 3].map((offset) => {
+                              const t = catalogSet[catalogIndex + offset];
+                              if (!t) return null;
+                              const isActive = offset === 0;
+                              return (
+                                <YouTubeEmbed
+                                  key={t.songId}
+                                  videoId={t.youtubeId}
+                                  playing={isActive ? catalogPlaying : false}
+                                  startSec={(!playHookOnly || t.playFull) ? undefined : t.entrySec}
+                                  endSec={isActive && !(!playHookOnly || t.playFull) && t.exitSec > 0 ? t.exitSec : undefined}
+                                  hidden
+                                  muted={!isActive}
+                                  onEnded={isActive ? () => {
+                                    setCatalogIndex((i) => {
+                                      const next = i + 1;
+                                      if (next < catalogSet.length) { setCatalogPlaying(true); setCatalogActuallyPlaying(false); return next; }
+                                      setCatalogPlaying(false); setCatalogActuallyPlaying(false); return i;
+                                    });
+                                  } : undefined}
+                                  onPlayingChange={isActive ? (p) => { setCatalogActuallyPlaying(p); } : undefined}
+                                />
+                              );
+                            })}
+                            <div className={`dj-now-vinyl ${catalogActuallyPlaying ? 'is-spinning' : ''} ${catalogPlaying && !catalogActuallyPlaying ? 'is-starting' : ''}`} aria-hidden="true">
+                              <div className="dj-now-vinyl-label">{catalogSet[catalogIndex].title}</div>
+                              <div className="dj-now-vinyl-hole" />
+                            </div>
+                          </>
+                        ) : (
+                          <div className="dj-now-empty">Pick a set and press Play</div>
+                        )}
+                      </div>
+                      <div className="dj-vinyl-actions" aria-label="Playback options">
+                        <button type="button" className={`dj-vinyl-action-btn ${shuffleFlash ? 'is-active' : ''}`} onClick={() => {
+                          setCatalogSet((prev) => {
+                            const arr = [...prev];
+                            for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+                            return arr;
+                          });
+                          setCatalogIndex(0);
+                          setCatalogActuallyPlaying(false);
+                          setCatalogPlaying(true);
+                          setShuffleFlash(true);
+                          window.setTimeout(() => setShuffleFlash(false), 450);
+                        }} disabled={catalogSet.length === 0} aria-label="Shuffle and play" title="Shuffle">
+                          <ShuffleIcon size={18} />
+                          <span>Shuffle</span>
+                        </button>
+                        <button type="button" className={`dj-vinyl-action-btn ${crossfadeOn ? 'is-active' : ''}`} onClick={() => setCrossfadeOn((v)=>!v)} aria-pressed={crossfadeOn} aria-label="Toggle crossfade" title="Crossfade">
+                          <SparklesIcon size={18} />
+                          <span>Crossfade</span>
+                        </button>
+                        <button type="button" className={`dj-vinyl-action-btn ${!playHookOnly ? 'is-active' : ''}`} onClick={() => setPlayHookOnly((v)=>!v)} aria-pressed={!playHookOnly} aria-label={playHookOnly ? 'Switch to full songs' : 'Switch to hook mode'} title={playHookOnly ? 'Hook mode' : 'Full songs'}>
+                          <MusicNoteIcon size={18} />
+                          <span>{playHookOnly ? 'Hook' : 'Full'}</span>
+                        </button>
+                      </div>
+                      </div>
+                      <div className="dj-now-meta-wrap">
+                        <div className="dj-now-kicker">{catalogActuallyPlaying ? 'Now playing' : catalogPlaying ? 'Starting…' : 'Ready'}</div>
+                        <div className="dj-now-title">{catalogSet[catalogIndex]?.title ?? (activeCatalogSet?.label ?? 'Pick a set')}</div>
+                        <div className="dj-now-artist">{catalogSet[catalogIndex]?.artist ?? 'Choose a curated set, then press Play.'}</div>
+                        <div className="dj-now-meta">
+                          {catalogSet[catalogIndex]
+                            ? `${catalogSet[catalogIndex].language || 'mix'}${catalogSet[catalogIndex].subtype ? ` · ${catalogSet[catalogIndex].subtype}` : ''} · ${catalogSet[catalogIndex].playFull ? 'full track' : `hook ${Math.round(catalogSet[catalogIndex].entrySec)}s–${Math.round(catalogSet[catalogIndex].exitSec)}s`}`
+                            : (catalogLoading ? 'Loading catalog…' : 'Handpicked by Vispr')}
                         </div>
-                      ))}
+                        {catalogPlaying && !catalogActuallyPlaying && catalogSet[catalogIndex] && (
+                          <div className="dj-now-meta" aria-live="polite">Loading track…</div>
+                        )}
+                        <div className="dj-now-controls">
+                          <button type="button" className="dj-transport-btn" onClick={() => { setCatalogActuallyPlaying(false); setCatalogIndex((i) => Math.max(0, i - 1)); setCatalogPlaying(true); }} aria-label="Previous track"><PrevIcon size={24} /></button>
+                          <button type="button" className="dj-transport-btn primary dj-play-btn" onClick={() => { if (catalogSet.length === 0) { handleStart(); return; } if (catalogPlaying) { setCatalogPlaying(false); setCatalogActuallyPlaying(false); } else { setCatalogActuallyPlaying(false); setCatalogPlaying(true); } }} aria-label={catalogPlaying ? 'Pause' : 'Play'}>
+                            {catalogPlaying ? <PauseIcon size={28} /> : <PlayIcon size={28} />}
+                          </button>
+                          <button type="button" className="dj-transport-btn" onClick={() => { setCatalogActuallyPlaying(false); setCatalogIndex((i) => Math.min(catalogSet.length - 1, i + 1)); setCatalogPlaying(true); }} aria-label="Next track"><NextIcon size={24} /></button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                )}
 
-                {!isGenerating && session && session.trackIds.length === 0 ? (
-                  <div className="dj-empty-set">
-                    <div className="dj-empty-icon"><MusicNoteIcon size={32} /></div>
-                    <h2>No set could be built</h2>
-                    <p>{session.insufficientReason ?? 'Not enough matching music for these choices.'}</p>
-                    <div className="dj-empty-actions">
-                      {(custom || seed) && <button type="button" className="ds-btn ds-btn-primary" onClick={() => { if (custom) setCustom(null); if (seed) clearSeed(); }}>Clear filter and seed</button>}
-                      <button type="button" className="ds-btn ds-btn-glass" onClick={regenerateWithSkeleton}>Try again</button>
+                    <div className="dj-section-head">
+                      <div>
+                        <h2 className="dj-section-title">Up next</h2>
+                        <p className="dj-section-sub">{playHookOnly ? 'Handpicked by Vispr · each song plays its hook (in/out)' : 'Handpicked by Vispr · playing full songs'}</p>
+                      </div>
                     </div>
+                    <ol className="dj-track-list">
+                      {(catalogSet.length > 0 ? catalogSet : (activeCatalogSet?.tracks ?? []).slice(0, 12)).map((t, i) => {
+                        const isActiveList = catalogSet.length > 0;
+                        const isCurrent = isActiveList && i === catalogIndex;
+                        return (
+                        <li key={`${t.songId}-${i}`} className={`dj-track-card ${isCurrent ? 'is-current' : ''}`}>
+                          <button type="button" className="dj-track-main" onClick={() => { if (catalogSet.length === 0 && activeCatalogSet) { setCatalogSet(activeCatalogSet.tracks); setSelectedSetIds([activeCatalogSet.id]); } setCatalogActuallyPlaying(false); setCatalogIndex(i); setCatalogPlaying(true); }} aria-label={`Play ${t.title}`}>
+                            <span className="dj-track-index">{isCurrent && (catalogPlaying || catalogActuallyPlaying) ? '▶' : i + 1}</span>
+                            <span className="dj-track-art-wrap"><img className="dj-track-art" src={`https://i.ytimg.com/vi/${t.youtubeId}/hqdefault.jpg`} alt="" loading="lazy" /></span>
+                            <span className="dj-track-text">
+                              <span className="dj-track-title">{t.title}</span>
+                              <span className="dj-track-artist">{t.artist}</span>
+                              <span className="dj-track-reason">{t.language}{t.subtype ? ` · ${t.subtype}` : ''} · {t.playFull ? 'full' : `${Math.round(t.entrySec)}s–${Math.round(t.exitSec)}s`}</span>
+                            </span>
+                          </button>
+                          {isActiveList && (
+                            <div className="dj-track-actions" aria-label={`Actions for ${t.title}`}>
+                              <button type="button" className="dj-track-action-btn" aria-label="Move up" disabled={i === 0} onClick={(e) => {
+                                e.stopPropagation();
+                                if (i === 0) return;
+                                setCatalogSet((prev) => {
+                                  const arr = [...prev];
+                                  [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
+                                  return arr;
+                                });
+                                setCatalogIndex((idx) => idx === i ? i - 1 : idx === i - 1 ? i : idx);
+                              }}>↑</button>
+                              <button type="button" className="dj-track-action-btn" aria-label="Move down" disabled={i === catalogSet.length - 1} onClick={(e) => {
+                                e.stopPropagation();
+                                if (i >= catalogSet.length - 1) return;
+                                setCatalogSet((prev) => {
+                                  const arr = [...prev];
+                                  [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
+                                  return arr;
+                                });
+                                setCatalogIndex((idx) => idx === i ? i + 1 : idx === i + 1 ? i : idx);
+                              }}>↓</button>
+                              <button type="button" className="dj-track-action-btn danger" aria-label="Remove from queue" onClick={(e) => {
+                                e.stopPropagation();
+                                setCatalogSet((prev) => prev.filter((_, j) => j !== i));
+                                setCatalogIndex((idx) => {
+                                  if (i < idx) return idx - 1;
+                                  if (i === idx) {
+                                    // keep same index (next track falls into place); stop if it was last
+                                    if (i >= catalogSet.length - 1) { setCatalogPlaying(false); setCatalogActuallyPlaying(false); return Math.max(0, catalogSet.length - 2); }
+                                    setCatalogActuallyPlaying(false);
+                                    return idx;
+                                  }
+                                  return idx;
+                                });
+                              }}>✕</button>
+                            </div>
+                          )}
+                        </li>
+                        );
+                      })}
+                    </ol>
+                    <p className="dj-footnote">Handpicked by Vispr and played via YouTube (hidden). Hook mode uses each track's in/out times for DJ-style transitions.</p>
                   </div>
-                ) : !isGenerating && (
-                  <ol className="dj-track-list">
-                    {session?.trackIds.map((id, i) => (
-                      <DjTrackCard key={id} id={id} index={i} total={session.trackIds.length} reason={session.reasons[id] ?? 'Selected from your library'} locked={controls.lockedTrackIds.includes(id)} onKeep={() => keepTrack(id)} onRemove={() => removeTrack(id)} />
-                    ))}
-                  </ol>
+                ) : (
+                  <>
+                    <div className="dj-stage-head">
+                      <div>
+                        <span className="dj-kicker">Your set</span>
+                        <h1>{session?.label ?? `${category.label} set`}</h1>
+                        <p className="dj-stage-meta">
+                          {session ? `${session.trackIds.length} tracks` : 'Preparing.'}
+                          {estimatedMinutes > 0 ? ` - about ${estimatedMinutes} min` : ''}
+                          {' - '}local library only
+                        </p>
+                      </div>
+                      <div className="dj-stage-actions">
+                        <button type="button" className="ds-btn ds-btn-glass" onClick={() => setStep('refine')}>Edit choices</button>
+                        <button type="button" className="ds-btn ds-btn-glass" onClick={regenerateWithSkeleton}><SparklesIcon size={17} /> Regenerate</button>
+                        <button type="button" className="ds-btn ds-btn-primary" onClick={handleStart} disabled={!session || session.trackIds.length === 0}><PlayIcon size={18} /> Start set</button>
+                      </div>
+                    </div>
+                    <RefinementStatus session={session} onRetry={regenerateWithSkeleton} />
+                    {isGenerating ? (
+                      <ol className="dj-track-list dj-skeleton-list">{Array.from({ length: 6 }).map((_, i) => <li key={i} className="dj-track-card dj-skeleton-card"><div className="dj-skel-index" /><div className="dj-skel-art" /><div className="dj-skel-lines"><div className="dj-skel-line" /><div className="dj-skel-line short" /></div></li>)}</ol>
+                    ) : !session ? (
+                      <div className="dj-empty-state"><div className="dj-empty-icon"><SparklesIcon size={36} /></div><h2>Building your set.</h2><p>AI DJ is picking tracks from your library.</p></div>
+                    ) : session.trackIds.length === 0 ? (
+                      <div className="dj-empty-state"><div className="dj-empty-icon"><MusicNoteIcon size={36} /></div><h2>No matching tracks found</h2><p>Try a broader vibe, clear the search seed, or import more music.</p><button type="button" className="ds-btn ds-btn-glass" onClick={regenerateWithSkeleton}>Try again</button></div>
+                    ) : (
+                      <ol className="dj-track-list">
+                        {session.trackIds.map((id, i) => (<DjTrackCard key={id} id={id} index={i} total={session.trackIds.length} reason={session.reasons[id] ?? 'Selected from your library'} locked={controls.lockedTrackIds.includes(id)} onKeep={() => keepTrack(id)} onRemove={() => removeTrack(id)} />))}
+                      </ol>
+                    )}
+                    <p className="dj-footnote">Why these songs: AI DJ uses your saved mood, genre, language, era, favourite and listening tags. It does not listen to audio or use external tracks.</p>
+                  </>
                 )}
-
-                <p className="dj-footnote">Why these songs: AI DJ uses your saved mood, genre, language, era, favourite and listening tags. It does not listen to audio or use external tracks. Energy is inferred from metadata tags, not measured BPM. Hook playback uses an optional experimental on-device estimate from the player's mode button.</p>
               </main>
             </div>
           )}
         </div>
 
-        <footer className="dj-player-dock" aria-label="Now playing">
-          {playerTrack ? (
-            <>
-              <button type="button" className="dj-dock-track" onClick={() => { closeDj(); openNowPlaying(); }} aria-label={`Open Now Playing for ${playerTrack.title}`}>
-                <Artwork src={playerTrack.artwork} className="dj-dock-art" placeholderSize={18} alt="" />
-                <span className="dj-dock-text"><strong>{playerTrack.title}</strong><small>{formatArtist(playerTrack)}</small></span>
-              </button>
-              <div className="dj-dock-controls">
-                <button type="button" className="dj-icon-btn" onClick={() => previous()} aria-label="Previous track"><PrevIcon size={23} /></button>
-                <button type="button" className="dj-dock-play" onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'}>{isPlaying ? <PauseIcon size={22} /> : <PlayIcon size={22} />}</button>
-                <button type="button" className="dj-icon-btn" onClick={() => next(false)} aria-label="Next track"><NextIcon size={23} /></button>
-              </div>
-            </>
-          ) : (
-            <span className="dj-dock-idle">Nothing playing yet - start a set above.</span>
-          )}
-        </footer>
+        {catalogSets.length === 0 && (
+          <footer className="dj-player-dock" aria-label="Now playing">
+            {playerTrack ? (
+              <>
+                <button type="button" className="dj-dock-track" onClick={() => { closeDj(); openNowPlaying(); }} aria-label={`Open Now Playing for ${playerTrack.title}`}>
+                  <Artwork src={playerTrack.artwork} className="dj-dock-art" placeholderSize={18} alt="" />
+                  <span className="dj-dock-text"><strong>{playerTrack.title}</strong><small>{formatArtist(playerTrack)}</small></span>
+                </button>
+                <div className="dj-dock-controls">
+                  <button type="button" className="dj-icon-btn" onClick={() => previous()} aria-label="Previous track"><PrevIcon size={23} /></button>
+                  <button type="button" className="dj-dock-play" onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'}>{isPlaying ? <PauseIcon size={22} /> : <PlayIcon size={22} />}</button>
+                  <button type="button" className="dj-icon-btn" onClick={() => next(false)} aria-label="Next track"><NextIcon size={23} /></button>
+                </div>
+              </>
+            ) : (
+              <span className="dj-dock-idle">Nothing playing yet - start a set above.</span>
+            )}
+          </footer>
+        )}
       </div>
     </div>
   );
