@@ -473,13 +473,14 @@ export function DjMode(): JSX.Element | null {
                               const t = catalogSet[idx];
                               if (!t) return null;
                               const isActive = idx === catalogIndex;
+                              const useHook = playHookOnly && !t.playFull;
                               return (
                                 <YouTubeEmbed
-                                  key={`${catalogEpoch}-${t.songId}`}
+                                  key={`${catalogEpoch}-${t.songId}-${useHook ? `hook-${t.entrySec}-${t.exitSec}` : 'full'}`}
                                   videoId={t.youtubeId}
                                   playing={isActive ? catalogPlaying : false}
-                                  startSec={(!playHookOnly || t.playFull) ? undefined : t.entrySec}
-                                  endSec={isActive && !(!playHookOnly || t.playFull) && t.exitSec > 0 ? t.exitSec : undefined}
+                                  startSec={useHook ? t.entrySec : undefined}
+                                  endSec={isActive && useHook && t.exitSec > 0 ? t.exitSec : undefined}
                                   hidden
                                   standby={!isActive}
                                   muted={!isActive}
@@ -522,7 +523,11 @@ export function DjMode(): JSX.Element | null {
                           <SparklesIcon size={18} />
                           <span>Crossfade</span>
                         </button>
-                        <button type="button" className={`dj-vinyl-action-btn ${!playHookOnly ? 'is-active' : ''}`} onClick={() => setPlayHookOnly((v)=>!v)} aria-pressed={!playHookOnly} aria-label={playHookOnly ? 'Switch to full songs' : 'Switch to hook mode'} title={playHookOnly ? 'Hook mode' : 'Full songs'}>
+                        <button type="button" className={`dj-vinyl-action-btn ${!playHookOnly ? 'is-active' : ''}`} onClick={() => {
+                          const active = catalogSet[catalogIndex];
+                          if (active && !active.playFull && catalogPlaying) setCatalogActuallyPlaying(false);
+                          setPlayHookOnly((v) => !v);
+                        }} aria-pressed={!playHookOnly} aria-label={playHookOnly ? 'Switch to full songs' : 'Switch to hook mode'} title={playHookOnly ? 'Hook mode' : 'Full songs'}>
                           <MusicNoteIcon size={18} />
                           <span>{playHookOnly ? 'Hook' : 'Full'}</span>
                         </button>
@@ -534,7 +539,7 @@ export function DjMode(): JSX.Element | null {
                         <div className="dj-now-artist">{catalogSet[catalogIndex]?.artist ?? 'Choose a curated set, then press Play.'}</div>
                         <div className="dj-now-meta">
                           {catalogSet[catalogIndex]
-                            ? `${catalogSet[catalogIndex].language || 'mix'}${catalogSet[catalogIndex].subtype ? ` · ${catalogSet[catalogIndex].subtype}` : ''} · ${catalogSet[catalogIndex].playFull ? 'full track' : `hook ${Math.round(catalogSet[catalogIndex].entrySec)}s–${Math.round(catalogSet[catalogIndex].exitSec)}s`}`
+                            ? `${catalogSet[catalogIndex].language || 'mix'}${catalogSet[catalogIndex].subtype ? ` · ${catalogSet[catalogIndex].subtype}` : ''} · ${(!playHookOnly || catalogSet[catalogIndex].playFull) ? 'full track' : `hook ${Math.round(catalogSet[catalogIndex].entrySec)}s–${Math.round(catalogSet[catalogIndex].exitSec)}s`}`
                             : (catalogLoading ? 'Loading catalog…' : 'Handpicked by Vispr')}
                         </div>
                         {catalogPlaying && !catalogActuallyPlaying && catalogSet[catalogIndex] && (
@@ -568,7 +573,7 @@ export function DjMode(): JSX.Element | null {
                             <span className="dj-track-text">
                               <span className="dj-track-title">{t.title}</span>
                               <span className="dj-track-artist">{t.artist}</span>
-                              <span className="dj-track-reason">{t.language}{t.subtype ? ` · ${t.subtype}` : ''} · {t.playFull ? 'full' : `${Math.round(t.entrySec)}s–${Math.round(t.exitSec)}s`}</span>
+                              <span className="dj-track-reason">{t.language}{t.subtype ? ` · ${t.subtype}` : ''} · {(!playHookOnly || t.playFull) ? 'full' : `${Math.round(t.entrySec)}s–${Math.round(t.exitSec)}s`}</span>
                             </span>
                           </button>
                           {isActiveList && (
