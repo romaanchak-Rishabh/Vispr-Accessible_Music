@@ -53,6 +53,7 @@ export function DjMode(): JSX.Element | null {
   const [libQuery, setLibQuery] = useState('');
   const [catalogSet, setCatalogSet] = useState<CuratedCatalogTrack[]>([]);
   const [catalogIndex, setCatalogIndex] = useState(0);
+  const [catalogEpoch, setCatalogEpoch] = useState(0);
   const [catalogPlaying, setCatalogPlaying] = useState(false);
   const [catalogActuallyPlaying, setCatalogActuallyPlaying] = useState(false);
   const [playHookOnly, setPlayHookOnly] = useState(true);
@@ -237,6 +238,7 @@ export function DjMode(): JSX.Element | null {
     const tracksBuilt = buildSetTracks(ids);
     setCatalogSet(tracksBuilt);
     setCatalogIndex(0);
+    setCatalogEpoch((e) => e + 1);
     setCatalogPlaying(false);
     setCatalogActuallyPlaying(false);
   };
@@ -287,6 +289,7 @@ export function DjMode(): JSX.Element | null {
         for (let i = built.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [built[i], built[j]] = [built[j], built[i]]; }
         setCatalogSet(built);
         setCatalogIndex(0);
+        setCatalogEpoch((e) => e + 1);
         setCatalogActuallyPlaying(false);
         setCatalogPlaying(true);
         setIsGenerating(false);
@@ -465,18 +468,20 @@ export function DjMode(): JSX.Element | null {
                       <div className="dj-now-media-vinyl">
                         {catalogSet[catalogIndex] ? (
                           <>
-                            {[0, 1, 2, 3].map((offset) => {
-                              const t = catalogSet[catalogIndex + offset];
+                            {[-3, -2, -1, 0, 1, 2, 3].map((offset) => {
+                              const idx = catalogIndex + offset;
+                              const t = catalogSet[idx];
                               if (!t) return null;
-                              const isActive = offset === 0;
+                              const isActive = idx === catalogIndex;
                               return (
                                 <YouTubeEmbed
-                                  key={t.songId}
+                                  key={`${catalogEpoch}-${t.songId}`}
                                   videoId={t.youtubeId}
                                   playing={isActive ? catalogPlaying : false}
                                   startSec={(!playHookOnly || t.playFull) ? undefined : t.entrySec}
                                   endSec={isActive && !(!playHookOnly || t.playFull) && t.exitSec > 0 ? t.exitSec : undefined}
                                   hidden
+                                  standby={!isActive}
                                   muted={!isActive}
                                   onEnded={isActive ? () => {
                                     setCatalogIndex((i) => {
@@ -500,12 +505,11 @@ export function DjMode(): JSX.Element | null {
                       </div>
                       <div className="dj-vinyl-actions" aria-label="Playback options">
                         <button type="button" className={`dj-vinyl-action-btn ${shuffleFlash ? 'is-active' : ''}`} onClick={() => {
-                          setCatalogSet((prev) => {
-                            const arr = [...prev];
-                            for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
-                            return arr;
-                          });
+                          const shuffled = [...catalogSet];
+                          for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
+                          setCatalogSet(shuffled);
                           setCatalogIndex(0);
+                          setCatalogEpoch((e) => e + 1);
                           setCatalogActuallyPlaying(false);
                           setCatalogPlaying(true);
                           setShuffleFlash(true);
