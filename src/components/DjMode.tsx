@@ -245,6 +245,16 @@ export function DjMode(): JSX.Element | null {
     setSelectedSetIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   };
 
+  // Mirror buildSetTracks so the set picker shows the real expanded count
+  // (curated set + matching master-pool songs + added library songs), not the
+  // catalog's raw per-set list length.
+  const setPillCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const set of catalogSets) counts.set(set.id, buildSetTracks([set.id]).length);
+    return counts;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalogSets, catalogSongs, categoryId, extraTrackIds, byId]);
+
   if (!djOpen) return null;
 
   const handleStart = (): void => {
@@ -389,7 +399,7 @@ export function DjMode(): JSX.Element | null {
                         {setsForCategory(categoryId, catalogSets).map((set) => {
                           const active = selectedSetIds.includes(set.id) || (selectedSetIds.length === 0 && activeCatalogSet?.id === set.id);
                           return (
-                            <button key={set.id} type="button" className={`dj-set-pill ${active ? 'is-active' : ''}`} onClick={() => toggleSetSelection(set.id)} aria-pressed={active} title={set.description}>{set.label} <span className="ds-chip-count">{set.tracks.length}</span></button>
+                            <button key={set.id} type="button" className={`dj-set-pill ${active ? 'is-active' : ''}`} onClick={() => toggleSetSelection(set.id)} aria-pressed={active} title={set.description}>{set.label} <span className="ds-chip-count">{setPillCounts.get(set.id) ?? set.tracks.length}</span></button>
                           );
                         })}
                       </div>
