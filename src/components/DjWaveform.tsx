@@ -293,6 +293,14 @@ export function DjWaveform({
               onLostPointerCapture={endDrag}
               onKeyDown={keyDown('out')}
             />
+            <div
+              className="dj-wave-playhead-drag-preview"
+              style={{
+                left: `${inPct}%`,
+                width: `${rangeWidth}%`,
+              }}
+              aria-hidden="true"
+            />
           </>
         )}
       </div>

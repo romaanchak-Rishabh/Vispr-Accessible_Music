@@ -5009,9 +5009,9 @@
   border-radius: 2px;
   background: #F5F2ED;
   box-shadow: 0 0 10px rgba(255,255,255,0.55);
-  pointer-events: none;
   z-index: 3;
   will-change: left;
+  cursor: ew-resize;
 }
 .dj-wave-playhead::after {
   content: '';
