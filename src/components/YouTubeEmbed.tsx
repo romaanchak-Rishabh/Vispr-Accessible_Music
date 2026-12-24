@@ -63,6 +63,8 @@ export function YouTubeEmbed({
   onPlayingChangeRef.current = onPlayingChange;
 
   useEffect(() => {
+    // Effects remount in dev (React StrictMode); clear the previous cleanup's flag.
+    disposedRef.current = false;
     let cancelled = false;
     (async () => {
       await loadYouTubeApi();
@@ -93,6 +95,7 @@ export function YouTubeEmbed({
         },
         events: {
           onReady: () => {
+            if (cancelled) return;
             readyRef.current = true;
             try {
               if (muted) { playerRef.current?.mute?.(); playerRef.current?.setVolume?.(0); }
@@ -112,7 +115,10 @@ export function YouTubeEmbed({
             if (disposedRef.current || cancelled) return;
             const state = e?.data;
             // 1 = playing, 2 = paused, 0 = ended
-            if (state === 1) onPlayingChangeRef.current?.(true);
+            if (state === 1) {
+              endedGuardRef.current = false;
+              onPlayingChangeRef.current?.(true);
+            }
             if (state === 2) onPlayingChangeRef.current?.(false);
             if (state === 0) {
               onPlayingChangeRef.current?.(false);
