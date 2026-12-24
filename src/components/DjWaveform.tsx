@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { haptic } from '../lib/haptics';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -179,6 +180,7 @@ export function DjWaveform({
     e.stopPropagation();
     dragRef.current = which;
     setDragging(which);
+    haptic('light');
     try { e.currentTarget.focus?.(); } catch {}
     try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
   };
@@ -190,6 +192,7 @@ export function DjWaveform({
     dragRef.current = 'seek';
     setDragging('seek');
     seekDraggingRef.current = true;
+    haptic('light');
     try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
     seekToClientX(e.clientX);
   };
@@ -214,9 +217,11 @@ export function DjWaveform({
       seekDraggingRef.current = false;
       // final seek at release position
       seekToClientX(e.clientX);
+      haptic('light');
       return;
     }
     commitIfChanged();
+    haptic('medium');
   };
 
   const cancelDrag = (): void => {
@@ -246,6 +251,7 @@ export function DjWaveform({
     e.preventDefault();
     applyDraft(nextRange(which, sec));
     commitIfChanged();
+    haptic('light');
   };
 
   const renderBars = (active: boolean): JSX.Element[] =>
@@ -275,7 +281,7 @@ export function DjWaveform({
           {editable && isCustom && (
             <>
               <span className="dj-wave-saved">Custom</span>
-              <button type="button" className="dj-wave-reset" onClick={onReset} aria-label={`Reset hook for ${title}`}>
+              <button type="button" className="dj-wave-reset" onClick={() => { haptic('medium'); onReset(); }} aria-label={`Reset hook for ${title}`}>
                 Reset
               </button>
             </>

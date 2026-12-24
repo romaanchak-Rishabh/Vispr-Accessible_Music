@@ -5107,3 +5107,98 @@
 @media (prefers-reduced-motion: reduce) {
   .dj-wave-hook-fill, .dj-wave-handle::before { transition: none; }
 }
+
+/* Lively DJ interaction: press spring, drag reorder, haptic-friendly targets */
+@keyframes dj-pop-in {
+  0% { transform: scale(0.86); }
+  55% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+@keyframes dj-panel-in {
+  0% { opacity: 0; transform: translateY(14px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes dj-category-pick {
+  0% { transform: scale(0.95) rotate(-0.6deg); }
+  60% { transform: scale(1.035) rotate(0.3deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@keyframes dj-now-card-in {
+  0% { opacity: 0; transform: translateY(10px) scale(0.985) scaleY(0.96); }
+  62% { opacity: 1; transform: translateY(-2px) scale(1.008) scaleY(1.01); }
+  100% { opacity: 1; transform: none; }
+}
+.dj-panel { animation: dj-panel-in 320ms var(--ds-ease-out) both; }
+.dj-now-card-v2 { animation: dj-now-card-in 380ms var(--ds-ease-spring) both; }
+.dj-step-pill, .dj-set-pill, .dj-seed-result, .dj-vinyl-action-btn, .dj-track-action-btn, .dj-drag-handle,
+.dj-overlay-v2 .dj-transport-btn, .dj-overlay-v2 .ds-btn {
+  transition: transform 220ms var(--ds-ease-spring), background-color 160ms ease, border-color 160ms ease,
+    color 160ms ease, box-shadow 200ms ease, opacity 160ms ease;
+}
+.dj-overlay-v2 .dj-category-card {
+  transition: transform 240ms var(--ds-ease-spring), background-color 160ms ease, border-color 160ms ease,
+    box-shadow 200ms ease;
+}
+.dj-overlay-v2 .dj-step-pill.is-active,
+.dj-overlay-v2 .dj-set-pill.is-active,
+.dj-overlay-v2 .dj-seed-result.is-selected,
+.dj-overlay-v2 .dj-vinyl-action-btn.is-active { animation: dj-pop-in 360ms var(--ds-ease-spring); }
+.dj-overlay-v2 .dj-category-card.active { animation: dj-category-pick 380ms var(--ds-ease-spring); }
+.dj-overlay-v2 .dj-vinyl-action-btn:active,
+.dj-overlay-v2 .dj-step-pill:active,
+.dj-overlay-v2 .dj-set-pill:active,
+.dj-overlay-v2 .dj-seed-result:active,
+.dj-overlay-v2 .dj-track-action-btn:active,
+.dj-overlay-v2 .dj-drag-handle:active,
+.dj-overlay-v2 .dj-transport-btn:active,
+.dj-overlay-v2 .ds-btn:active { transform: scale(0.92); }
+.dj-overlay-v2 .dj-category-card:active { transform: scale(0.95); }
+.dj-overlay-v2 .dj-vinyl-action-btn.is-active {
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 28%, transparent);
+}
+
+/* Up next drag-to-reorder */
+.dj-track-list-reorder { position: relative; }
+.dj-upnext-item {
+  animation: none;
+  will-change: transform;
+  touch-action: pan-y;
+}
+.dj-upnext-item.is-dragging {
+  background: color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 14%, rgba(255, 255, 255, 0.08));
+  border-color: color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 55%, rgba(255, 255, 255, 0.2));
+  box-shadow: 0 22px 46px rgba(0, 0, 0, 0.52), 0 0 0 1px color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 40%, transparent);
+  cursor: grabbing;
+}
+.dj-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 32px;
+  border-radius: 9px;
+  color: rgba(245, 242, 237, 0.55);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.dj-drag-handle:hover { background: rgba(255, 255, 255, 0.10); color: #f5f2ed; }
+.dj-drag-handle:active, .dj-drag-handle.is-dragging {
+  cursor: grabbing;
+  color: var(--dj-vibe, #C8FF00E6);
+  transform: scale(1.12);
+}
+.dj-drag-handle:focus-visible { outline: 2px solid var(--dj-vibe, #C8FF00E6); outline-offset: 2px; }
+.dj-drag-grip { display: grid; grid-template-columns: repeat(2, 4px); gap: 3px; }
+.dj-drag-grip i { display: block; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+@media (max-width: 720px) {
+  .dj-drag-handle { width: 34px; height: 38px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dj-panel, .dj-now-card-v2, .dj-step-pill.is-active, .dj-set-pill.is-active, .dj-category-card.active,
+  .dj-seed-result.is-selected, .dj-vinyl-action-btn.is-active { animation: none !important; }
+  .dj-step-pill, .dj-set-pill, .dj-seed-result, .dj-vinyl-action-btn, .dj-track-action-btn, .dj-drag-handle,
+  .dj-overlay-v2 .dj-transport-btn, .dj-overlay-v2 .ds-btn, .dj-overlay-v2 .dj-category-card { transition: none !important; }
+}

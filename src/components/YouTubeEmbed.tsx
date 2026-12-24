@@ -36,6 +36,7 @@ export function YouTubeEmbed({
   muted = false,
   hidden = false,
   standby = false,
+  crossfade = true,
   timeRef,
   seekRef,
   onEnded,
@@ -51,6 +52,8 @@ export function YouTubeEmbed({
   hidden?: boolean;
   /** Inactive neighbour track: buffer muted from its start position, then pause at standby. */
   standby?: boolean;
+  /** Fade out over the last seconds before endSec. On by default. */
+  crossfade?: boolean;
   /** When provided, receives the live playback position each animation frame. */
   timeRef?: { current: number };
   /** When provided, populated with a function that seeks the active player. */
@@ -76,6 +79,7 @@ export function YouTubeEmbed({
   const hasPlayedRef = useRef(false);
   const fadingOutRef = useRef(false);
   const wasStandbyRef = useRef(false);
+  const crossfadeRef = useRef(crossfade);
 
   endSecRef.current = endSec;
   onEndedRef.current = onEnded;
@@ -84,6 +88,7 @@ export function YouTubeEmbed({
   mutedRef.current = muted;
   standbyRef.current = standby;
   startSecRef.current = startSec;
+  crossfadeRef.current = crossfade;
 
   const clearPrebufferTimer = (): void => {
     if (prebufferTimerRef.current !== undefined) {
@@ -391,15 +396,16 @@ export function YouTubeEmbed({
         const limit = endSecRef.current ?? endSecVal;
         if (limit <= 0) return;
         const remaining = limit - cur;
-        // Fade out in the last 4 seconds
-        if (remaining > 4 && fadingOutRef.current) {
-          // OUT point was dragged later while the fade had already started.
+        // Fade out in the last 4 seconds when crossfade is enabled.
+        const fadeEnabled = crossfadeRef.current;
+        if ((!fadeEnabled || remaining > 4) && fadingOutRef.current) {
+          // Crossfade turned off or OUT point was dragged later while the fade had started.
           fadingOutRef.current = false;
           if (playingRef.current && !mutedRef.current && !standbyRef.current) {
             try { p.setVolume?.(100); } catch {}
           }
         }
-        if (remaining <= 4 && remaining > 0 && !endedGuardRef.current) {
+        if (fadeEnabled && remaining <= 4 && remaining > 0 && !endedGuardRef.current) {
           fadingOutRef.current = true;
           const vol = Math.max(0, Math.min(100, Math.round((remaining / 4) * 100)));
           try { p.setVolume?.(vol); } catch {}

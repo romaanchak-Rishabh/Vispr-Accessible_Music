@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, Reorder, useDragControls } from 'motion/react';
 import { loadCuratedCatalog, type CuratedCatalogTrack, type CuratedSet } from '../lib/curatedCatalog';
 import { clearHookOverride, setHookOverride, useHookOverrides } from '../lib/djHookPrefs';
+import { toggleDjCrossfade, useDjPrefs } from '../lib/djPrefs';
+import { haptic } from '../lib/haptics';
 import { YouTubeEmbed } from './YouTubeEmbed';
 import { DjWaveform } from './DjWaveform';
 import { useLibrary } from '../store/library';
@@ -62,7 +64,8 @@ export function DjMode(): JSX.Element | null {
   const [catalogPlaying, setCatalogPlaying] = useState(false);
   const [catalogActuallyPlaying, setCatalogActuallyPlaying] = useState(false);
   const [playHookOnly, setPlayHookOnly] = useState(true);
-  const [crossfadeOn, setCrossfadeOn] = useState(false);
+  const djPrefs = useDjPrefs();
+  const crossfadeOn = djPrefs.crossfade;
   const [shuffleFlash, setShuffleFlash] = useState(false);
   const hookOverrides = useHookOverrides();
   const activeTimeRef = useRef(0);
@@ -268,7 +271,44 @@ export function DjMode(): JSX.Element | null {
   };
 
   const toggleSetSelection = (id: string): void => {
+    haptic('selection');
     setSelectedSetIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
+  };
+
+  const goToStep = (next: 'vibe' | 'refine' | 'set'): void => {
+    if (next === step) return;
+    haptic('selection');
+    setStep(next);
+  };
+
+  // Keep the active track (and its index) in place when the queue is reordered.
+  const applyCatalogOrder = (nextOrder: CuratedCatalogTrack[]): void => {
+    if (nextOrder.length !== catalogSet.length) return;
+    const activeId = catalogSet[catalogIndex]?.songId;
+    setCatalogSet(nextOrder);
+    if (activeId) {
+      const nextIndex = nextOrder.findIndex((t) => t.songId === activeId);
+      if (nextIndex >= 0 && nextIndex !== catalogIndex) setCatalogIndex(nextIndex);
+    }
+  };
+
+  const handleReorderTracks = (nextIds: string[]): void => {
+    if (catalogSet.length === 0) return;
+    const bySong = new Map(catalogSet.map((t) => [t.songId, t]));
+    const next = nextIds
+      .map((id) => bySong.get(id))
+      .filter((t): t is CuratedCatalogTrack => Boolean(t));
+    if (next.length !== catalogSet.length) return;
+    applyCatalogOrder(next);
+  };
+
+  const moveCatalogTrack = (from: number, delta: number): void => {
+    const to = from + delta;
+    if (from < 0 || to < 0 || from >= catalogSet.length || to >= catalogSet.length) return;
+    const next = [...catalogSet];
+    [next[from], next[to]] = [next[to], next[from]];
+    haptic('light');
+    applyCatalogOrder(next);
   };
 
   // Mirror buildSetTracks so the set picker shows the real expanded count
@@ -284,6 +324,7 @@ export function DjMode(): JSX.Element | null {
   if (!djOpen) return null;
 
   const handleStart = (): void => {
+    haptic('medium');
     if (catalogSets.length > 0) {
       if (catalogSet.length === 0) applyCatalogSet(selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
       else { setCatalogIndex(0); }
@@ -324,6 +365,7 @@ export function DjMode(): JSX.Element | null {
     }, 220);
   };
   const regenerateWithSkeleton = (): void => {
+    haptic('medium');
     setIsGenerating(true);
     window.setTimeout(() => {
       if (catalogSets.length > 0) {
@@ -382,9 +424,9 @@ export function DjMode(): JSX.Element | null {
             <div className="dj-layout">
               <div style={{ gridColumn: '1 / -1' }}>
                 <div className="dj-steps" aria-label="AI DJ steps">
-                  <button type="button" className={`dj-step-pill ${step === 'vibe' ? 'is-active' : 'is-done'}`} onClick={() => setStep('vibe')}><span className="dj-step-num">1</span> Pick vibe</button>
-                  <button type="button" className={`dj-step-pill ${step === 'refine' ? 'is-active' : step === 'set' ? 'is-done' : ''}`} onClick={() => setStep('refine')}><span className="dj-step-num">2</span> Pick sets</button>
-                  <button type="button" className={`dj-step-pill ${step === 'set' ? 'is-active' : ''}`} onClick={() => { if (session) setStep('set'); else generateAndOpenSet(); }}><span className="dj-step-num">3</span> Your set</button>
+                  <button type="button" className={`dj-step-pill ${step === 'vibe' ? 'is-active' : 'is-done'}`} onClick={() => goToStep('vibe')}><span className="dj-step-num">1</span> Pick vibe</button>
+                  <button type="button" className={`dj-step-pill ${step === 'refine' ? 'is-active' : step === 'set' ? 'is-done' : ''}`} onClick={() => goToStep('refine')}><span className="dj-step-num">2</span> Pick sets</button>
+                  <button type="button" className={`dj-step-pill ${step === 'set' ? 'is-active' : ''}`} onClick={() => { if (session) goToStep('set'); else generateAndOpenSet(); }}><span className="dj-step-num">3</span> Your set</button>
                 </div>
               </div>
 
@@ -400,7 +442,7 @@ export function DjMode(): JSX.Element | null {
                     </div>
                     <div className="dj-category-grid" role="group" aria-label="Vibe categories">
                       {DJ_CATEGORIES.map((c) => (
-                        <button key={c.id} type="button" className={`dj-category-card ${categoryId === c.id ? 'active' : ''}`} onClick={() => setCategory(c.id)} aria-pressed={categoryId === c.id} style={{ '--dj-card-gradient': c.gradient } as React.CSSProperties}>
+                        <button key={c.id} type="button" className={`dj-category-card ${categoryId === c.id ? 'active' : ''}`} onClick={() => { haptic('selection'); setCategory(c.id); }} aria-pressed={categoryId === c.id} style={{ '--dj-card-gradient': c.gradient } as React.CSSProperties}>
                           <span className="dj-category-dot" aria-hidden="true" />
                           <span className="dj-category-text"><strong>{c.label}</strong><small>{c.tagline}</small></span>
                         </button>
@@ -408,7 +450,7 @@ export function DjMode(): JSX.Element | null {
                     </div>
                     <p className="dj-category-desc">{category.description}</p>
                     <div className="dj-step-actions">
-                      <button type="button" className="ds-btn ds-btn-primary" onClick={() => setStep('refine')}>Next: pick sets</button>
+                      <button type="button" className="ds-btn ds-btn-primary" onClick={() => goToStep('refine')}>Next: pick sets</button>
                       <button type="button" className="ds-btn ds-btn-glass" onClick={generateAndOpenSet}><SparklesIcon size={16} /> Make my set now</button>
                     </div>
                   </section>
@@ -450,7 +492,7 @@ export function DjMode(): JSX.Element | null {
                             const added = extraTrackIds.includes(t.id);
                             const hasYt = Boolean((t as any).youtubeId || String((t as any).id || '').startsWith('y-'));
                             return (
-                              <button key={t.id} type="button" className={`dj-seed-result ${added ? 'is-selected' : ''}`} onClick={() => setExtraTrackIds((prev) => prev.includes(t.id) ? prev.filter((x)=>x!==t.id) : [...prev, t.id])} aria-pressed={added}>
+                              <button key={t.id} type="button" className={`dj-seed-result ${added ? 'is-selected' : ''}`} onClick={() => { haptic('light'); setExtraTrackIds((prev) => prev.includes(t.id) ? prev.filter((x)=>x!==t.id) : [...prev, t.id]); }} aria-pressed={added}>
                                 <MusicNoteIcon size={16} />
                                 <span><strong>{t.title}</strong><small>{t.artist}{!hasYt ? ' · local file' : ''}</small></span>
                                 <span style={{ marginLeft: 'auto', fontWeight: 800 }}>{added ? 'Added' : 'Add'}</span>
@@ -464,7 +506,7 @@ export function DjMode(): JSX.Element | null {
                           {extraTrackIds.map((id) => {
                             const t = byId[id];
                             if (!t) return null;
-                            return <button key={id} type="button" className="dj-seed-pill" onClick={() => setExtraTrackIds((prev) => prev.filter((x)=>x!==id))} aria-label={`Remove ${t.title}`}>{t.title} <CloseIcon size={14} /></button>;
+                            return <button key={id} type="button" className="dj-seed-pill" onClick={() => { haptic('light'); setExtraTrackIds((prev) => prev.filter((x)=>x!==id)); }} aria-label={`Remove ${t.title}`}>{t.title} <CloseIcon size={14} /></button>;
                           })}
                           <span className="dj-category-desc">{extraTrackIds.length} song(s) added</span>
                         </div>
@@ -472,7 +514,7 @@ export function DjMode(): JSX.Element | null {
                     </div>
 
                     <div className="dj-step-actions">
-                      <button type="button" className="ds-btn ds-btn-glass" onClick={() => setStep('vibe')}>Back</button>
+                      <button type="button" className="ds-btn ds-btn-glass" onClick={() => goToStep('vibe')}>Back</button>
                       <button type="button" className="ds-btn ds-btn-primary" onClick={generateAndOpenSet}><SparklesIcon size={16} /> Make my set</button>
                     </div>
                   </section>
@@ -488,7 +530,7 @@ export function DjMode(): JSX.Element | null {
                         <h1>{selectedSetIds.length > 1 ? `${selectedSetIds.length} sets mixed` : ((catalogSets.find(x=>selectedSetIds.includes(x.id))?.label) || category.label)}</h1>
                         <p className="dj-stage-meta">{catalogSet.length || 0} tracks · {playHookOnly ? 'hook mode' : 'full songs'}</p>
                       </div>
-                      <button type="button" className="ds-btn ds-btn-glass dj-back-top" onClick={() => setStep('refine')}>Back</button>
+                      <button type="button" className="ds-btn ds-btn-glass dj-back-top" onClick={() => goToStep('refine')}>Back</button>
                     </div>
 
                     <div className="dj-now-card dj-now-card-v2">
@@ -515,6 +557,7 @@ export function DjMode(): JSX.Element | null {
                                   hidden
                                   standby={!isActive}
                                   muted={!isActive}
+                                  crossfade={crossfadeOn}
                                   timeRef={isActive ? activeTimeRef : undefined}
                                   seekRef={isActive ? activeSeekRef : undefined}
                                   onEnded={isActive ? () => {
@@ -539,6 +582,7 @@ export function DjMode(): JSX.Element | null {
                       </div>
                       <div className="dj-vinyl-actions" aria-label="Playback options">
                         <button type="button" className={`dj-vinyl-action-btn ${shuffleFlash ? 'is-active' : ''}`} onClick={() => {
+                          haptic('medium');
                           const shuffled = [...catalogSet];
                           for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
                           setCatalogSet(shuffled);
@@ -552,11 +596,12 @@ export function DjMode(): JSX.Element | null {
                           <ShuffleIcon size={18} />
                           <span>Shuffle</span>
                         </button>
-                        <button type="button" className={`dj-vinyl-action-btn ${crossfadeOn ? 'is-active' : ''}`} onClick={() => setCrossfadeOn((v)=>!v)} aria-pressed={crossfadeOn} aria-label="Toggle crossfade" title="Crossfade">
+                        <button type="button" className={`dj-vinyl-action-btn ${crossfadeOn ? 'is-active' : ''}`} onClick={() => { toggleDjCrossfade(); haptic('light'); }} aria-pressed={crossfadeOn} aria-label="Toggle crossfade" title={crossfadeOn ? 'Crossfade on' : 'Crossfade off'}>
                           <SparklesIcon size={18} />
                           <span>Crossfade</span>
                         </button>
                         <button type="button" className={`dj-vinyl-action-btn ${!playHookOnly ? 'is-active' : ''}`} onClick={() => {
+                          haptic('medium');
                           const active = catalogSet[catalogIndex];
                           if (active && !active.playFull && catalogPlaying) setCatalogActuallyPlaying(false);
                           setPlayHookOnly((v) => !v);
@@ -579,11 +624,11 @@ export function DjMode(): JSX.Element | null {
                           <div className="dj-now-meta" aria-live="polite">Loading track…</div>
                         )}
                         <div className="dj-now-controls">
-                          <button type="button" className="dj-transport-btn" onClick={() => { setCatalogActuallyPlaying(false); setCatalogIndex((i) => Math.max(0, i - 1)); setCatalogPlaying(true); }} aria-label="Previous track"><PrevIcon size={24} /></button>
-                          <button type="button" className="dj-transport-btn primary dj-play-btn" onClick={() => { if (catalogSet.length === 0) { handleStart(); return; } if (catalogPlaying) { setCatalogPlaying(false); setCatalogActuallyPlaying(false); } else { setCatalogActuallyPlaying(false); setCatalogPlaying(true); } }} aria-label={catalogPlaying ? 'Pause' : 'Play'}>
+                          <button type="button" className="dj-transport-btn" onClick={() => { haptic('light'); setCatalogActuallyPlaying(false); setCatalogIndex((i) => Math.max(0, i - 1)); setCatalogPlaying(true); }} aria-label="Previous track"><PrevIcon size={24} /></button>
+                          <button type="button" className="dj-transport-btn primary dj-play-btn" onClick={() => { haptic('medium'); if (catalogSet.length === 0) { handleStart(); return; } if (catalogPlaying) { setCatalogPlaying(false); setCatalogActuallyPlaying(false); } else { setCatalogActuallyPlaying(false); setCatalogPlaying(true); } }} aria-label={catalogPlaying ? 'Pause' : 'Play'}>
                             {catalogPlaying ? <PauseIcon size={28} /> : <PlayIcon size={28} />}
                           </button>
-                          <button type="button" className="dj-transport-btn" onClick={() => { setCatalogActuallyPlaying(false); setCatalogIndex((i) => Math.min(catalogSet.length - 1, i + 1)); setCatalogPlaying(true); }} aria-label="Next track"><NextIcon size={24} /></button>
+                          <button type="button" className="dj-transport-btn" onClick={() => { haptic('light'); setCatalogActuallyPlaying(false); setCatalogIndex((i) => Math.min(catalogSet.length - 1, i + 1)); setCatalogPlaying(true); }} aria-label="Next track"><NextIcon size={24} /></button>
                         </div>
                       </div>
                     </div>
@@ -625,63 +670,68 @@ export function DjMode(): JSX.Element | null {
                         <p className="dj-section-sub">{playHookOnly ? 'Handpicked by Vispr · each song plays its hook (in/out)' : 'Handpicked by Vispr · playing full songs'}</p>
                       </div>
                     </div>
-                    <ol className="dj-track-list">
-                      {(catalogSet.length > 0 ? catalogSet : (activeCatalogSet?.tracks ?? []).slice(0, 12)).map((t, i) => {
-                        const isActiveList = catalogSet.length > 0;
-                        const isCurrent = isActiveList && i === catalogIndex;
-                        return (
-                        <li key={`${t.songId}-${i}`} className={`dj-track-card ${isCurrent ? 'is-current' : ''}`}>
-                          <button type="button" className="dj-track-main" onClick={() => { if (catalogSet.length === 0 && activeCatalogSet) { setCatalogSet(activeCatalogSet.tracks); setSelectedSetIds([activeCatalogSet.id]); } setCatalogActuallyPlaying(false); setCatalogIndex(i); setCatalogPlaying(true); }} aria-label={`Play ${t.title}`}>
-                            <span className="dj-track-index">{isCurrent && (catalogPlaying || catalogActuallyPlaying) ? '▶' : i + 1}</span>
-                            <span className="dj-track-art-wrap"><img className="dj-track-art" src={`https://i.ytimg.com/vi/${t.youtubeId}/hqdefault.jpg`} alt="" loading="lazy" /></span>
-                            <span className="dj-track-text">
-                              <span className="dj-track-title">{t.title}</span>
-                              <span className="dj-track-artist">{t.artist}</span>
-                              <span className="dj-track-reason">{t.language}{t.subtype ? ` · ${t.subtype}` : ''} · {(!playHookOnly || t.playFull) ? 'full' : (() => { const r = hookFor(t); return `${r.entrySec}s–${r.exitSec}s${r.custom ? ' · custom' : ''}`; })()}</span>
-                            </span>
-                          </button>
-                          {isActiveList && (
-                            <div className="dj-track-actions" aria-label={`Actions for ${t.title}`}>
-                              <button type="button" className="dj-track-action-btn" aria-label="Move up" disabled={i === 0} onClick={(e) => {
-                                e.stopPropagation();
-                                if (i === 0) return;
-                                setCatalogSet((prev) => {
-                                  const arr = [...prev];
-                                  [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
-                                  return arr;
-                                });
-                                setCatalogIndex((idx) => idx === i ? i - 1 : idx === i - 1 ? i : idx);
-                              }}>↑</button>
-                              <button type="button" className="dj-track-action-btn" aria-label="Move down" disabled={i === catalogSet.length - 1} onClick={(e) => {
-                                e.stopPropagation();
-                                if (i >= catalogSet.length - 1) return;
-                                setCatalogSet((prev) => {
-                                  const arr = [...prev];
-                                  [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
-                                  return arr;
-                                });
-                                setCatalogIndex((idx) => idx === i ? i + 1 : idx === i + 1 ? i : idx);
-                              }}>↓</button>
-                              <button type="button" className="dj-track-action-btn danger" aria-label="Remove from queue" onClick={(e) => {
-                                e.stopPropagation();
-                                setCatalogSet((prev) => prev.filter((_, j) => j !== i));
-                                setCatalogIndex((idx) => {
-                                  if (i < idx) return idx - 1;
-                                  if (i === idx) {
-                                    // keep same index (next track falls into place); stop if it was last
-                                    if (i >= catalogSet.length - 1) { setCatalogPlaying(false); setCatalogActuallyPlaying(false); return Math.max(0, catalogSet.length - 2); }
-                                    setCatalogActuallyPlaying(false);
-                                    return idx;
-                                  }
+                    {catalogSet.length > 0 ? (
+                      <Reorder.Group
+                        axis="y"
+                        as="ol"
+                        values={catalogSet.map((t) => t.songId)}
+                        onReorder={handleReorderTracks}
+                        className="dj-track-list dj-track-list-reorder"
+                      >
+                        {catalogSet.map((t, i) => (
+                          <UpNextRow
+                            key={t.songId}
+                            track={t}
+                            index={i}
+                            isCurrent={i === catalogIndex}
+                            playing={catalogPlaying || catalogActuallyPlaying}
+                            hookMode={playHookOnly}
+                            range={hookFor(t)}
+                            onPlay={() => {
+                              haptic('medium');
+                              setCatalogActuallyPlaying(false);
+                              setCatalogIndex(i);
+                              setCatalogPlaying(true);
+                            }}
+                            onRemove={() => {
+                              haptic('warning');
+                              setCatalogSet((prev) => prev.filter((_, j) => j !== i));
+                              setCatalogIndex((idx) => {
+                                if (i < idx) return idx - 1;
+                                if (i === idx) {
+                                  // keep same index (next track falls into place); stop if it was last
+                                  if (i >= catalogSet.length - 1) { setCatalogPlaying(false); setCatalogActuallyPlaying(false); return Math.max(0, catalogSet.length - 2); }
+                                  setCatalogActuallyPlaying(false);
                                   return idx;
-                                });
-                              }}>✕</button>
-                            </div>
-                          )}
-                        </li>
-                        );
-                      })}
-                    </ol>
+                                }
+                                return idx;
+                              });
+                            }}
+                            onMove={(delta) => moveCatalogTrack(i, delta)}
+                          />
+                        ))}
+                      </Reorder.Group>
+                    ) : (
+                      <ol className="dj-track-list">
+                        {(activeCatalogSet?.tracks ?? []).slice(0, 12).map((t, i) => (
+                          <li key={`${t.songId}-${i}`} className="dj-track-card">
+                            <button type="button" className="dj-track-main" onClick={() => {
+                              haptic('medium');
+                              if (activeCatalogSet) { setCatalogSet(activeCatalogSet.tracks); setSelectedSetIds([activeCatalogSet.id]); }
+                              setCatalogActuallyPlaying(false); setCatalogIndex(i); setCatalogPlaying(true);
+                            }} aria-label={`Play ${t.title}`}>
+                              <span className="dj-track-index">{i + 1}</span>
+                              <span className="dj-track-art-wrap"><img className="dj-track-art" src={`https://i.ytimg.com/vi/${t.youtubeId}/hqdefault.jpg`} alt="" loading="lazy" /></span>
+                              <span className="dj-track-text">
+                                <span className="dj-track-title">{t.title}</span>
+                                <span className="dj-track-artist">{t.artist}</span>
+                                <span className="dj-track-reason">{t.language}{t.subtype ? ` · ${t.subtype}` : ''} · {(!playHookOnly || t.playFull) ? 'full' : (() => { const r = hookFor(t); return `${r.entrySec}s–${r.exitSec}s${r.custom ? ' · custom' : ''}`; })()}</span>
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
                     <p className="dj-footnote">Handpicked by Vispr and played via YouTube (hidden). Hook mode uses each track's in/out times for DJ-style transitions.</p>
                   </div>
                 ) : (
@@ -697,7 +747,7 @@ export function DjMode(): JSX.Element | null {
                         </p>
                       </div>
                       <div className="dj-stage-actions">
-                        <button type="button" className="ds-btn ds-btn-glass" onClick={() => setStep('refine')}>Edit choices</button>
+                        <button type="button" className="ds-btn ds-btn-glass" onClick={() => goToStep('refine')}>Edit choices</button>
                         <button type="button" className="ds-btn ds-btn-glass" onClick={regenerateWithSkeleton}><SparklesIcon size={17} /> Regenerate</button>
                         <button type="button" className="ds-btn ds-btn-primary" onClick={handleStart} disabled={!session || session.trackIds.length === 0}><PlayIcon size={18} /> Start set</button>
                       </div>
@@ -757,6 +807,88 @@ function RefinementStatus({ session, onRetry }: { session: DjSession | null; onR
   return <div className="dj-refine-row is-local" role="status"><span>Local heuristic set ready. Semantic pass not running right now.</span></div>;
 }
 
+interface UpNextRowProps {
+  track: CuratedCatalogTrack;
+  index: number;
+  isCurrent: boolean;
+  playing: boolean;
+  hookMode: boolean;
+  range: { entrySec: number; exitSec: number; custom: boolean };
+  onPlay: () => void;
+  onRemove: () => void;
+  onMove: (delta: number) => void;
+}
+
+function UpNextRow({
+  track,
+  index,
+  isCurrent,
+  playing,
+  hookMode,
+  range,
+  onPlay,
+  onRemove,
+  onMove,
+}: UpNextRowProps): JSX.Element {
+  const dragControls = useDragControls();
+  const [dragging, setDragging] = useState(false);
+  const showHook = hookMode && !track.playFull;
+  const rangeLabel = showHook
+    ? `${range.entrySec}s–${range.exitSec}s${range.custom ? ' · custom' : ''}`
+    : 'full';
+
+  return (
+    <Reorder.Item
+      as="li"
+      value={track.songId}
+      dragListener={false}
+      dragControls={dragControls}
+      drag="y"
+      dragMomentum={false}
+      dragElastic={0.06}
+      layout
+      transition={{ type: 'spring', stiffness: 620, damping: 38, mass: 0.7 }}
+      initial={{ opacity: 0, y: 12, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      whileHover={{ y: -2 }}
+      whileDrag={{ scale: 1.045, rotate: -0.5, zIndex: 30 }}
+      onDragStart={() => { setDragging(true); haptic('medium'); }}
+      onDragEnd={() => { setDragging(false); haptic('success'); }}
+      className={`dj-track-card dj-upnext-item ${isCurrent ? 'is-current' : ''} ${dragging ? 'is-dragging' : ''}`}
+    >
+      <button type="button" className="dj-track-main" onClick={onPlay} aria-label={`Play ${track.title}`}>
+        <span className="dj-track-index">{isCurrent && playing ? '▶' : index + 1}</span>
+        <span className="dj-track-art-wrap"><img className="dj-track-art" src={`https://i.ytimg.com/vi/${track.youtubeId}/hqdefault.jpg`} alt="" loading="lazy" /></span>
+        <span className="dj-track-text">
+          <span className="dj-track-title">{track.title}</span>
+          <span className="dj-track-artist">{track.artist}</span>
+          <span className="dj-track-reason">{track.language}{track.subtype ? ` · ${track.subtype}` : ''} · {rangeLabel}</span>
+        </span>
+      </button>
+      <div className="dj-track-actions" aria-label={`Actions for ${track.title}`}>
+        <span
+          className={`dj-drag-handle ${dragging ? 'is-dragging' : ''}`}
+          role="button"
+          tabIndex={0}
+          aria-label={`Reorder ${track.title}. Drag, or press arrow up or arrow down.`}
+          title="Drag to reorder"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            dragControls.start(e);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowUp') { e.preventDefault(); onMove(-1); }
+            else if (e.key === 'ArrowDown') { e.preventDefault(); onMove(1); }
+          }}
+        >
+          <span className="dj-drag-grip" aria-hidden="true"><i /><i /><i /><i /><i /><i /></span>
+        </span>
+        <button type="button" className="dj-track-action-btn danger" aria-label="Remove from queue" onClick={(e) => { e.stopPropagation(); onRemove(); }}>✕</button>
+      </div>
+    </Reorder.Item>
+  );
+}
+
 interface CardProps { id: string; index: number; total: number; reason: string; locked: boolean; onKeep: () => void; onRemove: () => void; }
 
 function DjTrackCard({ id, index, total, reason, locked, onKeep, onRemove }: CardProps): JSX.Element | null {
@@ -776,7 +908,7 @@ function DjTrackCard({ id, index, total, reason, locked, onKeep, onRemove }: Car
   return (
     <li className={`dj-track-card ${isCurrent ? 'is-current' : ''}`} style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }}>
       <div className="dj-track-index" aria-hidden="true">{isCurrent && isPlaying ? <span className="dj-eq"><i /><i /><i /></span> : String(index + 1).padStart(2, '0')}</div>
-      <button type="button" className="dj-track-main" onClick={() => playTracks(useLibrary.getState().tracks.filter((t) => useDj.getState().session?.trackIds.includes(t.id)).sort((a, b) => (useDj.getState().session?.trackIds.indexOf(a.id) ?? 0) - (useDj.getState().session?.trackIds.indexOf(b.id) ?? 0)), index, `AI DJ - ${useDj.getState().session?.label ?? 'Set'}`)} aria-label={`Play ${track.title} by ${formatArtist(track)} and continue the DJ set`}>
+      <button type="button" className="dj-track-main" onClick={() => { haptic('medium'); playTracks(useLibrary.getState().tracks.filter((t) => useDj.getState().session?.trackIds.includes(t.id)).sort((a, b) => (useDj.getState().session?.trackIds.indexOf(a.id) ?? 0) - (useDj.getState().session?.trackIds.indexOf(b.id) ?? 0)), index, `AI DJ - ${useDj.getState().session?.label ?? 'Set'}`); }} aria-label={`Play ${track.title} by ${formatArtist(track)} and continue the DJ set`}>
         <Artwork src={track.artwork} className="dj-track-art" placeholderSize={22} alt="" />
         <span className="dj-track-info">
           <span className="dj-track-title">{track.title}</span>
@@ -793,9 +925,9 @@ function DjTrackCard({ id, index, total, reason, locked, onKeep, onRemove }: Car
         </span>
       </button>
       <div className="dj-track-actions">
-        <button type="button" className={`dj-action-btn ${locked ? 'is-active' : ''}`} onClick={onKeep} aria-pressed={locked} aria-label={locked ? `Stop keeping ${track.title}` : `Keep ${track.title} in the set`} title={locked ? 'Kept - click to unlock' : 'Keep in set'}><LockIcon size={16} /><span>{locked ? 'Kept' : 'Keep'}</span></button>
-        <button type="button" className="dj-action-btn" onClick={() => lessOfArtist(track.artist)} aria-label={`Use less of ${track.artist} in this set`} title={`Less of ${track.artist}`}><span>Less {track.artist.length > 13 ? `${track.artist.slice(0, 12)}.` : track.artist}</span></button>
-        <button type="button" className="dj-action-btn dj-action-danger" onClick={onRemove} aria-label={`Remove ${track.title} from this set`} title="Remove from set"><TrashIcon size={16} /></button>
+        <button type="button" className={`dj-action-btn ${locked ? 'is-active' : ''}`} onClick={() => { haptic('light'); onKeep(); }} aria-pressed={locked} aria-label={locked ? `Stop keeping ${track.title}` : `Keep ${track.title} in the set`} title={locked ? 'Kept - click to unlock' : 'Keep in set'}><LockIcon size={16} /><span>{locked ? 'Kept' : 'Keep'}</span></button>
+        <button type="button" className="dj-action-btn" onClick={() => { haptic('light'); lessOfArtist(track.artist); }} aria-label={`Use less of ${track.artist} in this set`} title={`Less of ${track.artist}`}><span>Less {track.artist.length > 13 ? `${track.artist.slice(0, 12)}.` : track.artist}</span></button>
+        <button type="button" className="dj-action-btn dj-action-danger" onClick={() => { haptic('warning'); onRemove(); }} aria-label={`Remove ${track.title} from this set`} title="Remove from set"><TrashIcon size={16} /></button>
       </div>
     </li>
   );
