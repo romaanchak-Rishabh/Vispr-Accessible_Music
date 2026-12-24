@@ -36,6 +36,7 @@ export function YouTubeEmbed({
   muted = false,
   hidden = false,
   standby = false,
+  timeRef,
   onEnded,
   onPlayingChange,
   onReady,
@@ -49,6 +50,8 @@ export function YouTubeEmbed({
   hidden?: boolean;
   /** Inactive neighbour track: buffer muted from its start position, then pause at standby. */
   standby?: boolean;
+  /** When provided, receives the live playback position each animation frame. */
+  timeRef?: { current: number };
   onEnded?: () => void;
   onPlayingChange?: (playing: boolean) => void;
   onReady?: () => void;
@@ -68,6 +71,8 @@ export function YouTubeEmbed({
   const prebufferTimerRef = useRef<number | undefined>(undefined);
   const prebufferStartedRef = useRef(false);
   const hasPlayedRef = useRef(false);
+  const fadingOutRef = useRef(false);
+  const wasStandbyRef = useRef(false);
 
   endSecRef.current = endSec;
   onEndedRef.current = onEnded;
@@ -234,15 +239,15 @@ export function YouTubeEmbed({
     if (!p || !readyRef.current) return;
     let fade: number | undefined;
     clearPrebufferTimer();
+    const startAt = Math.max(0, Math.floor(startSecRef.current || 0));
     try {
       if (playing) {
         const restart = endedGuardRef.current || !hasPlayedRef.current;
         hasPlayedRef.current = true;
+        fadingOutRef.current = false;
         if (restart) {
           endedGuardRef.current = false;
-          try {
-            p.seekTo?.(Math.max(0, Math.floor(startSecRef.current || 0)), true);
-          } catch {}
+          try { p.seekTo?.(startAt, true); } catch {}
         }
         if (!muted) {
           try { p.unMute?.(); } catch {}
@@ -264,7 +269,20 @@ export function YouTubeEmbed({
         } catch {}
       } else {
         p.pauseVideo?.();
-        if (standby || muted) {
+        if (standby) {
+          // Demoted to standby: cue back to its start and pre-buffer muted so
+          // returning to it later starts instantly.
+          endedGuardRef.current = false;
+          hasPlayedRef.current = false;
+          fadingOutRef.current = false;
+          try {
+            p.mute?.();
+            p.setVolume?.(0);
+            p.seekTo?.(startAt, true);
+          } catch {}
+          prebufferStartedRef.current = false;
+          startStandbyPrebuffer();
+        } else if (muted) {
           try { p.mute?.(); p.setVolume?.(0); } catch {}
         }
       }
@@ -273,14 +291,60 @@ export function YouTubeEmbed({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, muted, standby]);
 
-  // Re-buffer a standby track when its start point changes (Hook / Full toggle).
+  // Re-buffer a standby track when its start point changes (hook edit / Hook-Full toggle)
+  // while it stays in standby. Initial standby buffering and active->standby demotion
+  // are handled by onReady and the play/pause effect above.
   useEffect(() => {
-    if (!standby || !readyRef.current || hasPlayedRef.current || !playerRef.current) return;
+    const wasStandby = wasStandbyRef.current;
+    wasStandbyRef.current = standby;
+    if (!standby || !wasStandby) return;
+    if (!readyRef.current || playingRef.current || !playerRef.current) return;
     clearPrebufferTimer();
     prebufferStartedRef.current = false;
     startStandbyPrebuffer();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [standby, startSec]);
+
+  // Keep the active track inside its (possibly just edited) hook bounds: seek back
+  // to the new start if the playhead fell before IN or past OUT.
+  useEffect(() => {
+    const p = playerRef.current;
+    if (!p || !readyRef.current || standbyRef.current) return;
+    try {
+      const cur = Number(p.getCurrentTime?.() ?? 0);
+      const start = Math.max(0, Math.floor(startSecRef.current || 0));
+      const limit = endSecRef.current && endSecRef.current > 0 ? endSecRef.current : Infinity;
+      if (cur < start - 0.05 || cur >= limit - 0.05) {
+        endedGuardRef.current = false;
+        fadingOutRef.current = false;
+        p.seekTo?.(start, true);
+        if (playingRef.current) {
+          p.playVideo?.();
+        } else {
+          p.pauseVideo?.();
+        }
+      }
+    } catch {}
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startSec, endSec, standby]);
+
+  // Publish the live playback position for the waveform playhead.
+  useEffect(() => {
+    if (!timeRef) return;
+    let raf = 0;
+    const tick = (): void => {
+      const p = playerRef.current;
+      if (p && readyRef.current) {
+        try {
+          const t = Number(p.getCurrentTime?.());
+          if (Number.isFinite(t)) timeRef.current = t;
+        } catch {}
+      }
+      raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [timeRef]);
 
   // mute/unmute
   useEffect(() => {
@@ -302,12 +366,21 @@ export function YouTubeEmbed({
         if (limit <= 0) return;
         const remaining = limit - cur;
         // Fade out in the last 4 seconds
+        if (remaining > 4 && fadingOutRef.current) {
+          // OUT point was dragged later while the fade had already started.
+          fadingOutRef.current = false;
+          if (playingRef.current && !mutedRef.current && !standbyRef.current) {
+            try { p.setVolume?.(100); } catch {}
+          }
+        }
         if (remaining <= 4 && remaining > 0 && !endedGuardRef.current) {
+          fadingOutRef.current = true;
           const vol = Math.max(0, Math.min(100, Math.round((remaining / 4) * 100)));
           try { p.setVolume?.(vol); } catch {}
         }
         if (cur >= limit && !endedGuardRef.current) {
           endedGuardRef.current = true;
+          fadingOutRef.current = false;
           try { p.setVolume?.(0); } catch {}
           p.pauseVideo?.();
           onPlayingChangeRef.current?.(false);

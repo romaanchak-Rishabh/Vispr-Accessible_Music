@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { loadCuratedCatalog, type CuratedCatalogTrack, type CuratedSet } from '../lib/curatedCatalog';
+import { clearHookOverride, setHookOverride, useHookOverrides } from '../lib/djHookPrefs';
 import { YouTubeEmbed } from './YouTubeEmbed';
+import { DjWaveform } from './DjWaveform';
 import { useLibrary } from '../store/library';
 import { usePlayer } from '../store/player';
 import { useUI } from '../store/ui';
@@ -42,7 +44,10 @@ export function DjMode(): JSX.Element | null {
   const next = usePlayer((s) => s.next);
   const previous = usePlayer((s) => s.previous);
 
-  const [step, setStep] = useState<'vibe' | 'refine' | 'set'>(() => (useDj.getState().session ? 'set' : 'vibe'));
+  const [step, setStep] = useState<'vibe' | 'refine' | 'set'>(() => {
+    const existing = useDj.getState().session;
+    return existing && existing.trackIds.length > 0 ? 'set' : 'vibe';
+  });
   const [isGenerating, setIsGenerating] = useState(false);
   const [introPhase, setIntroPhase] = useState<'vinyl' | 'ready'>('vinyl');
   const [catalogSets, setCatalogSets] = useState<CuratedSet[]>([]);
@@ -59,6 +64,24 @@ export function DjMode(): JSX.Element | null {
   const [playHookOnly, setPlayHookOnly] = useState(true);
   const [crossfadeOn, setCrossfadeOn] = useState(false);
   const [shuffleFlash, setShuffleFlash] = useState(false);
+  const hookOverrides = useHookOverrides();
+  const activeTimeRef = useRef(0);
+
+  // Reset the waveform playhead whenever a different track / mode is shown.
+  useEffect(() => {
+    activeTimeRef.current = 0;
+  }, [catalogIndex, catalogEpoch, playHookOnly]);
+
+  // Effective hook range for a song: the user's saved custom IN/OUT wins over
+  // the catalog default (and only applies while playing in Hook mode).
+  const hookFor = (t: CuratedCatalogTrack): { entrySec: number; exitSec: number; custom: boolean } => {
+    const baseEntry = Math.max(0, Math.round(t.entrySec));
+    const fallbackExit = t.exitSec > 0 ? t.exitSec : t.durationSec;
+    const baseExit = Math.max(baseEntry + 1, Math.round(fallbackExit));
+    const override = hookOverrides[t.songId];
+    if (override) return { entrySec: override.entrySec, exitSec: Math.max(override.entrySec + 1, override.exitSec), custom: true };
+    return { entrySec: baseEntry, exitSec: baseExit, custom: false };
+  };
 
   // Load Vispr handpicked curated sets.
   useEffect(() => {
@@ -310,6 +333,10 @@ export function DjMode(): JSX.Element | null {
       regenerate(); setIsGenerating(false);
     }, 180);
   };
+
+  const activeTrack = catalogSet[catalogIndex];
+  const activeHookRange = activeTrack ? hookFor(activeTrack) : null;
+  const activeUsesHook = Boolean(activeTrack && playHookOnly && !activeTrack.playFull);
   return (
     <div className="dj-overlay dj-overlay-v2" role="dialog" aria-modal="true" aria-label="AI DJ" style={{ ['--dj-vibe' as any]: (category as any).solid || '#C8FF00E6', ['--dj-fg' as any]: '#F5F2ED', ['--dj-muted' as any]: 'rgba(245,242,237,0.72)', ['--dj-surface' as any]: 'rgba(255,255,255,0.07)', ['--dj-surface-strong' as any]: 'rgba(255,255,255,0.14)', ['--dj-border' as any]: 'rgba(255,255,255,0.14)' }}>
       <div className="dj-v2-bg" aria-hidden="true" />
@@ -474,16 +501,20 @@ export function DjMode(): JSX.Element | null {
                               if (!t) return null;
                               const isActive = idx === catalogIndex;
                               const useHook = playHookOnly && !t.playFull;
+                              const range = hookFor(t);
+                              const hookStart = useHook && range.entrySec > 0 ? range.entrySec : undefined;
+                              const hookEnd = isActive && useHook && range.exitSec > 0 ? range.exitSec : undefined;
                               return (
                                 <YouTubeEmbed
-                                  key={`${catalogEpoch}-${t.songId}-${useHook ? `hook-${t.entrySec}-${t.exitSec}` : 'full'}`}
+                                  key={`${catalogEpoch}-${t.songId}-${useHook ? 'hook' : 'full'}`}
                                   videoId={t.youtubeId}
                                   playing={isActive ? catalogPlaying : false}
-                                  startSec={useHook ? t.entrySec : undefined}
-                                  endSec={isActive && useHook && t.exitSec > 0 ? t.exitSec : undefined}
+                                  startSec={hookStart}
+                                  endSec={hookEnd}
                                   hidden
                                   standby={!isActive}
                                   muted={!isActive}
+                                  timeRef={isActive ? activeTimeRef : undefined}
                                   onEnded={isActive ? () => {
                                     setCatalogIndex((i) => {
                                       const next = i + 1;
@@ -538,8 +569,8 @@ export function DjMode(): JSX.Element | null {
                         <div className="dj-now-title">{catalogSet[catalogIndex]?.title ?? (activeCatalogSet?.label ?? 'Pick a set')}</div>
                         <div className="dj-now-artist">{catalogSet[catalogIndex]?.artist ?? 'Choose a curated set, then press Play.'}</div>
                         <div className="dj-now-meta">
-                          {catalogSet[catalogIndex]
-                            ? `${catalogSet[catalogIndex].language || 'mix'}${catalogSet[catalogIndex].subtype ? ` · ${catalogSet[catalogIndex].subtype}` : ''} · ${(!playHookOnly || catalogSet[catalogIndex].playFull) ? 'full track' : `hook ${Math.round(catalogSet[catalogIndex].entrySec)}s–${Math.round(catalogSet[catalogIndex].exitSec)}s`}`
+                          {activeTrack && activeHookRange
+                            ? `${activeTrack.language || 'mix'}${activeTrack.subtype ? ` · ${activeTrack.subtype}` : ''} · ${activeUsesHook ? `hook ${activeHookRange.entrySec}s–${activeHookRange.exitSec}s${activeHookRange.custom ? ' · custom' : ''}` : 'full track'}`
                             : (catalogLoading ? 'Loading catalog…' : 'Handpicked by Vispr')}
                         </div>
                         {catalogPlaying && !catalogActuallyPlaying && catalogSet[catalogIndex] && (
@@ -554,6 +585,28 @@ export function DjMode(): JSX.Element | null {
                         </div>
                       </div>
                     </div>
+
+                    {activeTrack && activeTrack.durationSec >= 2 && activeHookRange && (
+                      <DjWaveform
+                        key={`${activeTrack.songId}-${activeUsesHook ? 'hook' : 'full'}`}
+                        songId={activeTrack.songId}
+                        title={activeTrack.title}
+                        durationSec={activeTrack.durationSec}
+                        entrySec={activeUsesHook ? activeHookRange.entrySec : 0}
+                        exitSec={activeUsesHook ? activeHookRange.exitSec : Math.round(activeTrack.durationSec)}
+                        hookMode={activeUsesHook}
+                        editable={activeUsesHook}
+                        isCustom={activeUsesHook && activeHookRange.custom}
+                        timeRef={activeTimeRef}
+                        onCommit={(entrySec, exitSec) => {
+                          const baseEntry = Math.max(0, Math.round(activeTrack.entrySec));
+                          const baseExit = Math.max(baseEntry + 1, Math.round(activeTrack.exitSec > 0 ? activeTrack.exitSec : activeTrack.durationSec));
+                          if (entrySec === baseEntry && exitSec === baseExit) clearHookOverride(activeTrack.songId);
+                          else setHookOverride(activeTrack.songId, entrySec, exitSec);
+                        }}
+                        onReset={() => clearHookOverride(activeTrack.songId)}
+                      />
+                    )}
 
                     <div className="dj-section-head">
                       <div>
@@ -573,7 +626,7 @@ export function DjMode(): JSX.Element | null {
                             <span className="dj-track-text">
                               <span className="dj-track-title">{t.title}</span>
                               <span className="dj-track-artist">{t.artist}</span>
-                              <span className="dj-track-reason">{t.language}{t.subtype ? ` · ${t.subtype}` : ''} · {(!playHookOnly || t.playFull) ? 'full' : `${Math.round(t.entrySec)}s–${Math.round(t.exitSec)}s`}</span>
+                              <span className="dj-track-reason">{t.language}{t.subtype ? ` · ${t.subtype}` : ''} · {(!playHookOnly || t.playFull) ? 'full' : (() => { const r = hookFor(t); return `${r.entrySec}s–${r.exitSec}s${r.custom ? ' · custom' : ''}`; })()}</span>
                             </span>
                           </button>
                           {isActiveList && (
