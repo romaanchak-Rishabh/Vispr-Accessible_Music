@@ -66,6 +66,7 @@ export function DjMode(): JSX.Element | null {
   const [shuffleFlash, setShuffleFlash] = useState(false);
   const hookOverrides = useHookOverrides();
   const activeTimeRef = useRef(0);
+  const activeSeekRef = useRef<((sec: number) => void) | null>(null);
 
   // Reset the waveform playhead whenever a different track / mode is shown.
   useEffect(() => {
@@ -515,6 +516,7 @@ export function DjMode(): JSX.Element | null {
                                   standby={!isActive}
                                   muted={!isActive}
                                   timeRef={isActive ? activeTimeRef : undefined}
+                                  seekRef={isActive ? activeSeekRef : undefined}
                                   onEnded={isActive ? () => {
                                     setCatalogIndex((i) => {
                                       const next = i + 1;
@@ -605,6 +607,15 @@ export function DjMode(): JSX.Element | null {
                           else setHookOverride(activeTrack.songId, entrySec, exitSec);
                         }}
                         onReset={() => clearHookOverride(activeTrack.songId)}
+                        onSeek={(seconds) => {
+                          if (!activeTrack) return;
+                          const duration = Math.max(0, activeTrack.durationSec || 0);
+                          let target = Math.max(0, Math.min(duration || seconds, seconds));
+                          if (activeUsesHook && activeHookRange) {
+                            target = Math.max(activeHookRange.entrySec, Math.min(activeHookRange.exitSec, target));
+                          }
+                          activeSeekRef.current?.(target);
+                        }}
                       />
                     )}
 

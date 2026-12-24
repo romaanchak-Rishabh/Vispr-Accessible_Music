@@ -37,6 +37,7 @@ export function YouTubeEmbed({
   hidden = false,
   standby = false,
   timeRef,
+  seekRef,
   onEnded,
   onPlayingChange,
   onReady,
@@ -52,6 +53,8 @@ export function YouTubeEmbed({
   standby?: boolean;
   /** When provided, receives the live playback position each animation frame. */
   timeRef?: { current: number };
+  /** When provided, populated with a function that seeks the active player. */
+  seekRef?: { current: ((sec: number) => void) | null };
   onEnded?: () => void;
   onPlayingChange?: (playing: boolean) => void;
   onReady?: () => void;
@@ -345,6 +348,29 @@ export function YouTubeEmbed({
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
   }, [timeRef]);
+
+  // Expose seek for the active player (used by waveform click/drag).
+  useEffect(() => {
+    if (!seekRef) return;
+    seekRef.current = (sec: number) => {
+      const p = playerRef.current;
+      if (!p || !readyRef.current) return;
+      try {
+        const s = Math.max(0, sec);
+        endedGuardRef.current = false;
+        fadingOutRef.current = false;
+        p.seekTo?.(s, true);
+        if (timeRef) timeRef.current = s;
+        if (playingRef.current) {
+          // Ensure playback continues after a seek (some states pause on seek).
+          try { if (p.getPlayerState?.() !== 1) p.playVideo?.(); } catch {}
+        }
+      } catch {}
+    };
+    return () => {
+      if (seekRef.current) seekRef.current = null;
+    };
+  }, [seekRef, timeRef]);
 
   // mute/unmute
   useEffect(() => {

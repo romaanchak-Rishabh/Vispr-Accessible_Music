@@ -4971,6 +4971,10 @@
   height: 112px;
   margin: 4px 10px 0;
   min-width: 0;
+  touch-action: none;
+}
+.dj-wave-stage.is-seekable {
+  cursor: pointer;
 }
 .dj-wave-bars {
   position: absolute;
@@ -5004,16 +5008,25 @@
   top: -8px;
   bottom: -8px;
   left: 0;
+  width: 20px;
+  margin-left: -10px;
+  z-index: 3;
+  will-change: left;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.dj-wave-playhead-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
   width: 2px;
   margin-left: -1px;
   border-radius: 2px;
   background: #F5F2ED;
   box-shadow: 0 0 10px rgba(255,255,255,0.55);
-  z-index: 3;
-  will-change: left;
-  cursor: ew-resize;
 }
-.dj-wave-playhead::after {
+.dj-wave-playhead-line::after {
   content: '';
   position: absolute;
   top: -3px;

@@ -60,6 +60,8 @@ export interface DjWaveformProps {
   timeRef: { current: number };
   onCommit: (entrySec: number, exitSec: number) => void;
   onReset: () => void;
+  /** Seek playback to a position in seconds (used by playhead drag / waveform click). */
+  onSeek?: (sec: number) => void;
 }
 
 export function DjWaveform({
@@ -74,6 +76,7 @@ export function DjWaveform({
   timeRef,
   onCommit,
   onReset,
+  onSeek,
 }: DjWaveformProps): JSX.Element {
   const duration = Math.max(2, Math.round(durationSec || 0));
   const minGap = Math.min(5, Math.max(1, Math.floor(duration / 3)));
@@ -86,11 +89,12 @@ export function DjWaveform({
   const [draft, setDraft] = useState(initial);
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const [dragging, setDragging] = useState<'in' | 'out' | null>(null);
-  const dragRef = useRef<'in' | 'out' | null>(null);
+  const [dragging, setDragging] = useState<'in' | 'out' | 'seek' | null>(null);
+  const dragRef = useRef<'in' | 'out' | 'seek' | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
   const timeLabelRef = useRef<HTMLSpanElement | null>(null);
+  const seekDraggingRef = useRef(false);
 
   // Follow prop values (mode changes, reset, or saved hook loading).
   useEffect(() => {
@@ -106,6 +110,7 @@ export function DjWaveform({
     let lastLabel = '';
     const loop = (): void => {
       raf = window.requestAnimationFrame(loop);
+      if (seekDraggingRef.current) return; // don't fight manual seek drag
       const current = clamp(Number(timeRef.current) || 0, 0, duration);
       const displayTime = hookMode ? Math.max(current, draftRef.current.entry) : current;
       const pct = clamp((displayTime / duration) * 100, 0, 100);
@@ -130,6 +135,20 @@ export function DjWaveform({
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return 0;
     return Math.round(clamp((clientX - rect.left) / rect.width, 0, 1) * duration);
+  };
+
+  const seekToClientX = (clientX: number): void => {
+    if (!onSeek) return;
+    const el = stageRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const sec = clamp(((clientX - rect.left) / rect.width) * duration, 0, duration);
+    const pct = clamp((sec / duration) * 100, 0, 100);
+    if (playheadRef.current) playheadRef.current.style.left = `${pct}%`;
+    if (timeLabelRef.current) timeLabelRef.current.textContent = `${fmtTime(sec)} / ${fmtTime(duration)}`;
+    timeRef.current = sec;
+    onSeek(sec);
   };
 
   const nextRange = (which: 'in' | 'out', sec: number): { entry: number; exit: number } => {
@@ -164,24 +183,51 @@ export function DjWaveform({
     try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
   };
 
+  const beginSeek = (e: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!onSeek) return;
+    if (dragRef.current === 'in' || dragRef.current === 'out') return;
+    e.preventDefault();
+    dragRef.current = 'seek';
+    setDragging('seek');
+    seekDraggingRef.current = true;
+    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
+    seekToClientX(e.clientX);
+  };
+
   const moveDrag = (e: ReactPointerEvent<HTMLDivElement>): void => {
     const which = dragRef.current;
     if (!which) return;
+    if (which === 'seek') {
+      seekToClientX(e.clientX);
+      return;
+    }
     applyDraft(nextRange(which, secFromClientX(e.clientX)));
   };
 
   const endDrag = (e: ReactPointerEvent<HTMLDivElement>): void => {
-    if (!dragRef.current) return;
+    const which = dragRef.current;
+    if (!which) return;
     dragRef.current = null;
     setDragging(null);
     try { e.currentTarget.releasePointerCapture?.(e.pointerId); } catch {}
+    if (which === 'seek') {
+      seekDraggingRef.current = false;
+      // final seek at release position
+      seekToClientX(e.clientX);
+      return;
+    }
     commitIfChanged();
   };
 
   const cancelDrag = (): void => {
-    if (!dragRef.current) return;
+    const which = dragRef.current;
+    if (!which) return;
     dragRef.current = null;
     setDragging(null);
+    if (which === 'seek') {
+      seekDraggingRef.current = false;
+      return;
+    }
     const reset = initial();
     draftRef.current = reset;
     setDraft(reset);
@@ -238,7 +284,15 @@ export function DjWaveform({
         <span className="dj-wave-time" ref={timeLabelRef}>0:00 / {fmtTime(duration)}</span>
       </div>
 
-      <div className="dj-wave-stage" ref={stageRef}>
+      <div
+        className={`dj-wave-stage ${onSeek ? 'is-seekable' : ''}`}
+        ref={stageRef}
+        onPointerDown={beginSeek}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={cancelDrag}
+        onLostPointerCapture={endDrag}
+      >
         <div className="dj-wave-bars" aria-hidden="true">{renderBars(false)}</div>
         <div
           className="dj-wave-hook-fill"
@@ -252,7 +306,9 @@ export function DjWaveform({
         >
           {renderBars(true)}
         </div>
-        <div className="dj-wave-playhead" ref={playheadRef} aria-hidden="true" />
+        <div className="dj-wave-playhead" ref={playheadRef} aria-hidden="true">
+          <span className="dj-wave-playhead-line" />
+        </div>
         {editable && (
           <>
             <div
@@ -305,8 +361,12 @@ export function DjWaveform({
         )}
       </div>
 
-      {editable && (
-        <p className="dj-wave-hint">Drag the IN and OUT bars to edit this song&apos;s hook. Changes are saved automatically.</p>
+      {(editable || onSeek) && (
+        <p className="dj-wave-hint">
+          {editable
+            ? 'Drag the white bar or tap anywhere on the waveform to seek. Drag IN/OUT to edit the hook (saved automatically).'
+            : 'Drag the white bar or tap anywhere on the waveform to seek.'}
+        </p>
       )}
     </section>
   );
