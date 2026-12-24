@@ -4869,13 +4869,13 @@
 .dj-vinyl-action-btn.is-active { background: var(--dj-vibe, #C8FF00E6); color:#1A1A1A; border-color: var(--dj-vibe, #C8FF00E6); }
 .dj-vinyl-action-btn:disabled { opacity:.45; cursor:not-allowed; }
 @media (max-width: 720px) {
-  .dj-now-media-col .dj-now-media-vinyl, .dj-vinyl-actions { width:min(220px, 58vw); max-width:220px; }
+  .dj-now-media-col .dj-now-media-vinyl, .dj-vinyl-actions { width:min(260px, 68vw); max-width:260px; }
   .dj-stage-head-compact h1 { font-size: 28px; }
   .dj-now-card-v2 { padding: 12px; gap: 10px; border-radius: 18px; }
-  .dj-now-vinyl { width: min(200px, 52vw) !important; }
+  .dj-now-vinyl { width: min(240px, 64vw) !important; }
   .dj-now-media-col { gap: 8px; }
-  .dj-vinyl-actions { gap: 6px; width: min(220px, 58vw); max-width: 220px; }
-  .dj-vinyl-action-btn { min-height: 34px; padding: 6px 6px; font-size: 11px; gap: 4px; border-radius: 10px; }
+  .dj-vinyl-actions { gap: 6px; width: min(260px, 68vw); max-width: 260px; }
+  .dj-vinyl-action-btn { min-height: 32px; padding: 6px 4px; font-size: 10px; gap: 4px; border-radius: 10px; }
   .dj-vinyl-action-btn span { font-size: 10px; }
   .dj-now-meta-wrap { gap: 4px; padding: 0; align-items: center; text-align: center; }
   .dj-now-kicker { font-size: 10px; }
