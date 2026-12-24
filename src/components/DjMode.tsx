@@ -21,6 +21,20 @@ function categoryFor(id: string) {
   return DJ_CATEGORIES.find((c) => c.id === id) ?? DJ_CATEGORIES[0];
 }
 
+/** Fisher-Yates shuffle; when `avoid` is given, retries so the new order differs from it. */
+function shuffleTracks<T>(tracks: T[], avoid?: (candidate: T[]) => boolean): T[] {
+  if (tracks.length <= 1) return [...tracks];
+  let out = [...tracks];
+  for (let attempt = 0; attempt < 5; attempt++) {
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    if (!avoid || !avoid(out)) break;
+  }
+  return out;
+}
+
 export function DjMode(): JSX.Element | null {
   const djOpen = useUI((s) => s.djOpen);
   const closeDj = useUI((s) => s.closeDj);
@@ -262,7 +276,7 @@ export function DjMode(): JSX.Element | null {
     const ids = setIds && setIds.length > 0 ? setIds : (selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
     if (ids.length === 0) return;
     setSelectedSetIds(ids);
-    const tracksBuilt = buildSetTracks(ids);
+    const tracksBuilt = shuffleTracks(buildSetTracks(ids));
     setCatalogSet(tracksBuilt);
     setCatalogIndex(0);
     setCatalogEpoch((e) => e + 1);
@@ -326,8 +340,17 @@ export function DjMode(): JSX.Element | null {
   const handleStart = (): void => {
     haptic('medium');
     if (catalogSets.length > 0) {
-      if (catalogSet.length === 0) applyCatalogSet(selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
-      else { setCatalogIndex(0); }
+      if (catalogSet.length === 0) {
+        applyCatalogSet(selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
+      } else {
+        // Restarting the set: reshuffle so a second playthrough never repeats the same sequence.
+        const prevOrder = catalogSet.map((t) => t.songId).join('|');
+        setCatalogSet(shuffleTracks(catalogSet, (arr) => arr.map((t) => t.songId).join('|') === prevOrder));
+        setCatalogIndex(0);
+        setCatalogEpoch((e) => e + 1);
+        setCatalogPlaying(false);
+        setCatalogActuallyPlaying(false);
+      }
       setCatalogActuallyPlaying(false);
       setCatalogPlaying(true);
       showToast('Playing curated set');
@@ -337,7 +360,12 @@ export function DjMode(): JSX.Element | null {
     if (session) {
       const tracks = useLibrary.getState().byId ? session.trackIds.map((id) => useLibrary.getState().byId[id]).filter((t) => !!t) : [];
       if (tracks.length > 0) {
-        usePlayer.getState().playTracks(tracks, 0, `AI DJ · ${session.label}`);
+        const prevIds = tracks.map((t) => t.id).join('|');
+        usePlayer.getState().playTracks(
+          shuffleTracks(tracks, (arr) => arr.map((t) => t.id).join('|') === prevIds),
+          0,
+          `AI DJ · ${session.label}`
+        );
         showToast('AI DJ set started playing');
       }
     }
@@ -349,9 +377,10 @@ export function DjMode(): JSX.Element | null {
       if (catalogSets.length > 0) {
         const ids = selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []);
         setSelectedSetIds(ids);
-        const built = buildSetTracks(ids);
-        // shuffle so it doesn't always start the same
-        for (let i = built.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [built[i], built[j]] = [built[j], built[i]]; }
+        // Always shuffle so the same set never plays in the same sequence twice.
+        const built = shuffleTracks(buildSetTracks(ids), (arr) =>
+          arr.length === catalogSet.length && arr.every((t, i) => t.songId === catalogSet[i]?.songId)
+        );
         setCatalogSet(built);
         setCatalogIndex(0);
         setCatalogEpoch((e) => e + 1);
@@ -583,8 +612,8 @@ export function DjMode(): JSX.Element | null {
                       <div className="dj-vinyl-actions" aria-label="Playback options">
                         <button type="button" className={`dj-vinyl-action-btn ${shuffleFlash ? 'is-active' : ''}`} onClick={() => {
                           haptic('medium');
-                          const shuffled = [...catalogSet];
-                          for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
+                          const prevOrder = catalogSet.map((t) => t.songId).join('|');
+                          const shuffled = shuffleTracks(catalogSet, (arr) => arr.map((t) => t.songId).join('|') === prevOrder);
                           setCatalogSet(shuffled);
                           setCatalogIndex(0);
                           setCatalogEpoch((e) => e + 1);
@@ -717,8 +746,18 @@ export function DjMode(): JSX.Element | null {
                           <li key={`${t.songId}-${i}`} className="dj-track-card">
                             <button type="button" className="dj-track-main" onClick={() => {
                               haptic('medium');
-                              if (activeCatalogSet) { setCatalogSet(activeCatalogSet.tracks); setSelectedSetIds([activeCatalogSet.id]); }
-                              setCatalogActuallyPlaying(false); setCatalogIndex(i); setCatalogPlaying(true);
+                              if (activeCatalogSet) {
+                                const shuffled = shuffleTracks(activeCatalogSet.tracks);
+                                setCatalogSet(shuffled);
+                                setSelectedSetIds([activeCatalogSet.id]);
+                                const startAt = shuffled.findIndex((x) => x.songId === t.songId);
+                                setCatalogActuallyPlaying(false);
+                                setCatalogIndex(startAt >= 0 ? startAt : i);
+                              } else {
+                                setCatalogActuallyPlaying(false);
+                                setCatalogIndex(i);
+                              }
+                              setCatalogPlaying(true);
                             }} aria-label={`Play ${t.title}`}>
                               <span className="dj-track-index">{i + 1}</span>
                               <span className="dj-track-art-wrap"><img className="dj-track-art" src={`https://i.ytimg.com/vi/${t.youtubeId}/hqdefault.jpg`} alt="" loading="lazy" /></span>
