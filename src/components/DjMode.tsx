@@ -35,6 +35,15 @@ function shuffleTracks<T>(tracks: T[], avoid?: (candidate: T[]) => boolean): T[]
   return out;
 }
 
+/** Phone/tablet detection for touch-specific playback behaviour. */
+function isTouchDevice(): boolean {
+  try {
+    return window.matchMedia?.('(pointer: coarse)').matches || (navigator.maxTouchPoints ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function DjMode(): JSX.Element | null {
   const djOpen = useUI((s) => s.djOpen);
   const closeDj = useUI((s) => s.closeDj);
@@ -84,6 +93,27 @@ export function DjMode(): JSX.Element | null {
   const hookOverrides = useHookOverrides();
   const activeTimeRef = useRef(0);
   const activeSeekRef = useRef<((sec: number) => void) | null>(null);
+  const playRefs = useRef(new Map<string, { current: (() => boolean) | null }>());
+
+  const playRefFor = (songId: string): { current: (() => boolean) | null } => {
+    let ref = playRefs.current.get(songId);
+    if (!ref) {
+      ref = { current: null };
+      playRefs.current.set(songId, ref);
+    }
+    return ref;
+  };
+
+  // Start/unmute a preloaded player synchronously inside a click/tap handler so
+  // mobile browsers allow audible playback (started during a user gesture).
+  const primeTrack = (songId?: string): boolean => {
+    if (!songId) return false;
+    try {
+      return playRefs.current.get(songId)?.current?.() ?? false;
+    } catch {
+      return false;
+    }
+  };
 
   // Reset the waveform playhead whenever a different track / mode is shown.
   useEffect(() => {
@@ -385,7 +415,9 @@ export function DjMode(): JSX.Element | null {
         setCatalogIndex(0);
         setCatalogEpoch((e) => e + 1);
         setCatalogActuallyPlaying(false);
-        setCatalogPlaying(true);
+        // Touch browsers block unmuted autoplay that happens after an async
+        // timeout; let the user tap Play (a real gesture) so audio is audible.
+        setCatalogPlaying(!isTouchDevice());
         setIsGenerating(false);
         return;
       }
@@ -589,6 +621,7 @@ export function DjMode(): JSX.Element | null {
                                   crossfade={crossfadeOn}
                                   timeRef={isActive ? activeTimeRef : undefined}
                                   seekRef={isActive ? activeSeekRef : undefined}
+                                  gesturePlayRef={playRefFor(t.songId)}
                                   onEnded={isActive ? () => {
                                     setCatalogIndex((i) => {
                                       const next = i + 1;
@@ -601,8 +634,10 @@ export function DjMode(): JSX.Element | null {
                               );
                             })}
                             <div className={`dj-now-vinyl ${catalogActuallyPlaying ? 'is-spinning' : ''} ${catalogPlaying && !catalogActuallyPlaying ? 'is-starting' : ''}`} aria-hidden="true">
-                              <div className="dj-now-vinyl-label">{catalogSet[catalogIndex].title}</div>
-                              <div className="dj-now-vinyl-hole" />
+                              <div className="dj-now-vinyl-disc">
+                                <div className="dj-now-vinyl-label">{catalogSet[catalogIndex].title}</div>
+                                <div className="dj-now-vinyl-hole" />
+                              </div>
                             </div>
                           </>
                         ) : (
@@ -613,12 +648,24 @@ export function DjMode(): JSX.Element | null {
                         <button type="button" className={`dj-vinyl-action-btn ${shuffleFlash ? 'is-active' : ''}`} onClick={() => {
                           haptic('medium');
                           const prevOrder = catalogSet.map((t) => t.songId).join('|');
-                          const shuffled = shuffleTracks(catalogSet, (arr) => arr.map((t) => t.songId).join('|') === prevOrder);
+                          let shuffled = shuffleTracks(catalogSet, (arr) => arr.map((t) => t.songId).join('|') === prevOrder);
+                          if (isTouchDevice()) {
+                            // Prefer an already-preloaded neighbour as the new first track so
+                            // touch browsers can start it audibly inside this tap gesture.
+                            const activeId = catalogSet[catalogIndex]?.songId;
+                            const readyIds = new Set<string>();
+                            playRefs.current.forEach((ref, id) => { if (ref.current) readyIds.add(id); });
+                            const candidates = shuffled.filter((t) => readyIds.has(t.songId) && t.songId !== activeId);
+                            if (candidates.length > 0) {
+                              const pick = candidates[Math.floor(Math.random() * candidates.length)];
+                              shuffled = [pick, ...shuffleTracks(shuffled.filter((t) => t.songId !== pick.songId))];
+                            }
+                          }
                           setCatalogSet(shuffled);
                           setCatalogIndex(0);
-                          setCatalogEpoch((e) => e + 1);
                           setCatalogActuallyPlaying(false);
-                          setCatalogPlaying(true);
+                          const primed = primeTrack(shuffled[0]?.songId);
+                          setCatalogPlaying(!isTouchDevice() || primed);
                           setShuffleFlash(true);
                           window.setTimeout(() => setShuffleFlash(false), 450);
                         }} disabled={catalogSet.length === 0} aria-label="Shuffle and play" title="Shuffle">
@@ -653,11 +700,33 @@ export function DjMode(): JSX.Element | null {
                           <div className="dj-now-meta" aria-live="polite">Loading track…</div>
                         )}
                         <div className="dj-now-controls">
-                          <button type="button" className="dj-transport-btn" onClick={() => { haptic('light'); setCatalogActuallyPlaying(false); setCatalogIndex((i) => Math.max(0, i - 1)); setCatalogPlaying(true); }} aria-label="Previous track"><PrevIcon size={24} /></button>
-                          <button type="button" className="dj-transport-btn primary dj-play-btn" onClick={() => { haptic('medium'); if (catalogSet.length === 0) { handleStart(); return; } if (catalogPlaying) { setCatalogPlaying(false); setCatalogActuallyPlaying(false); } else { setCatalogActuallyPlaying(false); setCatalogPlaying(true); } }} aria-label={catalogPlaying ? 'Pause' : 'Play'}>
+                          <button type="button" className="dj-transport-btn" onClick={() => {
+                            haptic('light');
+                            const prevIndex = Math.max(0, catalogIndex - 1);
+                            setCatalogActuallyPlaying(false);
+                            const primed = primeTrack(catalogSet[prevIndex]?.songId);
+                            setCatalogIndex(prevIndex);
+                            setCatalogPlaying(!isTouchDevice() || primed);
+                          }} aria-label="Previous track"><PrevIcon size={24} /></button>
+                          <button type="button" className="dj-transport-btn primary dj-play-btn" onClick={() => {
+                            haptic('medium');
+                            if (catalogSet.length === 0) { handleStart(); return; }
+                            if (catalogPlaying) { setCatalogPlaying(false); setCatalogActuallyPlaying(false); }
+                            else {
+                              primeTrack(catalogSet[catalogIndex]?.songId);
+                              setCatalogPlaying(true);
+                            }
+                          }} aria-label={catalogPlaying ? 'Pause' : 'Play'}>
                             {catalogPlaying ? <PauseIcon size={28} /> : <PlayIcon size={28} />}
                           </button>
-                          <button type="button" className="dj-transport-btn" onClick={() => { haptic('light'); setCatalogActuallyPlaying(false); setCatalogIndex((i) => Math.min(catalogSet.length - 1, i + 1)); setCatalogPlaying(true); }} aria-label="Next track"><NextIcon size={24} /></button>
+                          <button type="button" className="dj-transport-btn" onClick={() => {
+                            haptic('light');
+                            const nextIndex = Math.min(catalogSet.length - 1, catalogIndex + 1);
+                            setCatalogActuallyPlaying(false);
+                            const primed = primeTrack(catalogSet[nextIndex]?.songId);
+                            setCatalogIndex(nextIndex);
+                            setCatalogPlaying(!isTouchDevice() || primed);
+                          }} aria-label="Next track"><NextIcon size={24} /></button>
                         </div>
                       </div>
                     </div>
@@ -719,8 +788,11 @@ export function DjMode(): JSX.Element | null {
                             onPlay={() => {
                               haptic('medium');
                               setCatalogActuallyPlaying(false);
+                              const primed = primeTrack(t.songId);
                               setCatalogIndex(i);
-                              setCatalogPlaying(true);
+                              const touch = isTouchDevice();
+                              setCatalogPlaying(!touch || primed);
+                              if (touch && !primed) showToast('Tap Play to start this track');
                             }}
                             onRemove={() => {
                               haptic('warning');
@@ -746,6 +818,7 @@ export function DjMode(): JSX.Element | null {
                           <li key={`${t.songId}-${i}`} className="dj-track-card">
                             <button type="button" className="dj-track-main" onClick={() => {
                               haptic('medium');
+                              const primed = primeTrack(t.songId);
                               if (activeCatalogSet) {
                                 const shuffled = shuffleTracks(activeCatalogSet.tracks);
                                 setCatalogSet(shuffled);
@@ -757,7 +830,7 @@ export function DjMode(): JSX.Element | null {
                                 setCatalogActuallyPlaying(false);
                                 setCatalogIndex(i);
                               }
-                              setCatalogPlaying(true);
+                              setCatalogPlaying(!isTouchDevice() || primed);
                             }} aria-label={`Play ${t.title}`}>
                               <span className="dj-track-index">{i + 1}</span>
                               <span className="dj-track-art-wrap"><img className="dj-track-art" src={`https://i.ytimg.com/vi/${t.youtubeId}/hqdefault.jpg`} alt="" loading="lazy" /></span>

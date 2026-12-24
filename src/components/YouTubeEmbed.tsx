@@ -39,6 +39,7 @@ export function YouTubeEmbed({
   crossfade = true,
   timeRef,
   seekRef,
+  gesturePlayRef,
   onEnded,
   onPlayingChange,
   onReady,
@@ -58,6 +59,8 @@ export function YouTubeEmbed({
   timeRef?: { current: number };
   /** When provided, populated with a function that seeks the active player. */
   seekRef?: { current: ((sec: number) => void) | null };
+  /** When provided, populated with a synchronous start/unmute function for user gestures. Returns false until ready. */
+  gesturePlayRef?: { current: (() => boolean) | null };
   onEnded?: () => void;
   onPlayingChange?: (playing: boolean) => void;
   onReady?: () => void;
@@ -170,7 +173,7 @@ export function YouTubeEmbed({
         videoId,
         host: 'https://www.youtube-nocookie.com',
         playerVars: {
-          autoplay: playingRef.current ? 1 : 0,
+          autoplay: 0,
           controls: 0,
           rel: 0,
           modestbranding: 1,
@@ -259,13 +262,25 @@ export function YouTubeEmbed({
         }
         if (!muted) {
           try { p.unMute?.(); } catch {}
-          try { p.setVolume?.(0); } catch {}
-          let v = 0;
-          fade = window.setInterval(() => {
-            v = Math.min(100, v + 10);
-            try { playerRef.current?.setVolume?.(v); } catch {}
-            if (v >= 100 && fade) { window.clearInterval(fade); fade = undefined; }
-          }, 120);
+          // Mobile browsers only honour unmuted playback started inside a direct
+          // user gesture; skip the low-volume fade-in there so audio is audible
+          // immediately (and never sticks at volume 0).
+          const touch = (() => {
+            try {
+              return window.matchMedia?.('(pointer: coarse)').matches || (navigator.maxTouchPoints ?? 0) > 0;
+            } catch { return false; }
+          })();
+          if (touch) {
+            try { p.setVolume?.(100); } catch {}
+          } else {
+            try { p.setVolume?.(0); } catch {}
+            let v = 0;
+            fade = window.setInterval(() => {
+              v = Math.min(100, v + 10);
+              try { playerRef.current?.setVolume?.(v); } catch {}
+              if (v >= 100 && fade) { window.clearInterval(fade); fade = undefined; }
+            }, 120);
+          }
         } else {
           try { p.mute?.(); p.setVolume?.(0); } catch {}
         }
@@ -353,6 +368,37 @@ export function YouTubeEmbed({
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
   }, [timeRef]);
+
+  // Expose a synchronous, gesture-safe start/unmute for the active player.
+  // Called directly from transport/list click handlers so mobile browsers
+  // treat playback as user-initiated (otherwise they start muted/silent).
+  useEffect(() => {
+    if (!gesturePlayRef) return;
+    const fn = (): boolean => {
+      const p = playerRef.current;
+      if (!p || !readyRef.current || disposedRef.current) return false;
+      try {
+        clearPrebufferTimer();
+        endedGuardRef.current = false;
+        fadingOutRef.current = false;
+        const startAt = Math.max(0, Math.floor(startSecRef.current || 0));
+        const cur = Number(p.getCurrentTime?.() ?? startAt);
+        if (!Number.isFinite(cur) || cur < startAt - 0.25) {
+          try { p.seekTo?.(startAt, true); } catch {}
+        }
+        p.unMute?.();
+        p.setVolume?.(100);
+        p.playVideo?.();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    gesturePlayRef.current = fn;
+    return () => {
+      if (gesturePlayRef.current === fn) gesturePlayRef.current = null;
+    };
+  }, [gesturePlayRef]);
 
   // Expose seek for the active player (used by waveform click/drag).
   useEffect(() => {
