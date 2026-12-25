@@ -22,7 +22,8 @@ export function TrackRow({
   showIndex,
   trailingDuration = true,
   onPlay,
-  contextTracks
+  contextTracks,
+  contextName
 }: {
   track: Track;
   showArtwork?: boolean;
@@ -30,6 +31,7 @@ export function TrackRow({
   trailingDuration?: boolean;
   onPlay?: () => void;
   contextTracks?: Track[];
+  contextName?: string;
 }) {
   const currentTrack = usePlayer((s) => s.queue[s.index]);
   const isPlaying = usePlayer((s) => s.isPlaying);
@@ -59,9 +61,9 @@ export function TrackRow({
     }
     if (contextTracks && contextTracks.length > 0) {
       const idx = contextTracks.findIndex((t) => t.id === track.id);
-      playTracks(contextTracks, idx >= 0 ? idx : 0);
+      playTracks(contextTracks, idx >= 0 ? idx : 0, contextName);
     } else {
-      playTracks([track], 0);
+      playTracks([track], 0, contextName);
     }
     navigate({ type: 'listen' });
   };

@@ -15,6 +15,7 @@ import {
   type DjSeed,
 } from '../lib/djEngine';
 import type { Track } from '../types';
+import { track as trackEvent, trackInfo } from '../lib/analytics';
 
 export interface DjSession {
   trackIds: string[];
@@ -76,7 +77,8 @@ function labelFor(category: DjCategory, custom: DjCustomFilter | null, seed: DjS
 function runGeneration(
   set: (partial: Partial<DjState> | ((s: DjState) => Partial<DjState>)) => void,
   get: () => DjState,
-  overrideControls?: Partial<DjControls>
+  overrideControls?: Partial<DjControls>,
+  trigger = 'generate'
 ): void {
   const state = get();
   const controls = { ...state.controls, ...(overrideControls ?? {}) };
@@ -120,7 +122,45 @@ function runGeneration(
     },
   });
 
-  if (result.trackIds.length === 0) return;
+  if (result.trackIds.length === 0) {
+    trackEvent('dj_set_generated', {
+      trigger,
+      category_id: category.id,
+      category_label: category.label,
+      set_label: label,
+      has_custom: Boolean(state.custom),
+      has_seed: Boolean(state.seed),
+      seed_kind: state.seed?.kind,
+      track_count: 0,
+      insufficient: true,
+      library_size: lib.tracks.length,
+      familiarity: controls.familiarity,
+      energy: controls.energy,
+      excluded_artists: controls.excludedArtists.length,
+      excluded_tracks: controls.excludedTrackIds.length,
+      locked_tracks: controls.lockedTrackIds.length,
+    });
+    return;
+  }
+
+  trackEvent('dj_set_generated', {
+    trigger,
+    category_id: category.id,
+    category_label: category.label,
+    set_label: label,
+    has_custom: Boolean(state.custom),
+    custom_kind: state.custom?.kind,
+    has_seed: Boolean(state.seed),
+    seed_kind: state.seed?.kind,
+    track_count: result.trackIds.length,
+    insufficient: false,
+    library_size: lib.tracks.length,
+    familiarity: controls.familiarity,
+    energy: controls.energy,
+    excluded_artists: controls.excludedArtists.length,
+    excluded_tracks: controls.excludedTrackIds.length,
+    locked_tracks: controls.lockedTrackIds.length,
+  });
 
   // Background semantic pass: never blocks the local, immediate set.
   const runRefine = async (): Promise<void> => {
@@ -163,6 +203,10 @@ function runGeneration(
           refinementProgress: null,
         },
       });
+      trackEvent('dj_refinement_finished', {
+        outcome: finalIds.length > 0 ? 'refined' : 'unavailable',
+        track_count: finalIds.length > 0 ? finalIds.length : cur.trackIds.length,
+      });
     } catch {
       const cur = get().session;
       if (!cur || cur.generation !== generation) return;
@@ -174,6 +218,7 @@ function runGeneration(
           refinementProgress: null,
         },
       });
+      trackEvent('dj_refinement_finished', { outcome: 'failed', track_count: cur.trackIds.length });
     }
   };
   void runRefine();
@@ -192,29 +237,29 @@ export const useDj = create<DjState>()(
       controls: { ...DEFAULT_DJ_CONTROLS },
       session: null,
 
-      generate: () => runGeneration(set, get),
-      regenerate: () => runGeneration(set, get, { nonce: get().controls.nonce + 1 }),
+      generate: () => runGeneration(set, get, undefined, 'generate'),
+      regenerate: () => runGeneration(set, get, { nonce: get().controls.nonce + 1 }, 'regenerate'),
 
       setCategory: (categoryId) => {
         set({ categoryId });
-        runGeneration(set, get);
+        runGeneration(set, get, undefined, 'category_change');
       },
       setCustom: (custom) => {
         set({ custom });
-        runGeneration(set, get, { nonce: get().controls.nonce + 1 });
+        runGeneration(set, get, { nonce: get().controls.nonce + 1 }, 'custom_change');
       },
       setSeed: (seed) => {
         set({ seed });
-        runGeneration(set, get, { nonce: get().controls.nonce + 1 });
+        runGeneration(set, get, { nonce: get().controls.nonce + 1 }, 'seed_change');
       },
       clearSeed: () => {
         set({ seed: null });
-        runGeneration(set, get, { nonce: get().controls.nonce + 1 });
+        runGeneration(set, get, { nonce: get().controls.nonce + 1 }, 'clear_seed');
       },
 
-      moreFamiliar: () => runGeneration(set, get, { familiarity: clamp(get().controls.familiarity + 0.5, -1, 1) }),
-      moreEnergetic: () => runGeneration(set, get, { energy: clamp(get().controls.energy + 0.45, -1, 1) }),
-      slower: () => runGeneration(set, get, { energy: clamp(get().controls.energy - 0.45, -1, 1) }),
+      moreFamiliar: () => runGeneration(set, get, { familiarity: clamp(get().controls.familiarity + 0.5, -1, 1) }, 'more_familiar'),
+      moreEnergetic: () => runGeneration(set, get, { energy: clamp(get().controls.energy + 0.45, -1, 1) }, 'more_energetic'),
+      slower: () => runGeneration(set, get, { energy: clamp(get().controls.energy - 0.45, -1, 1) }, 'slower'),
 
       lessOfArtist: (artist) => {
         const key = artist.trim();
@@ -236,7 +281,8 @@ export const useDj = create<DjState>()(
             const t = useLibrary.getState().byId[id];
             return t ? t.artist.toLowerCase() !== key.toLowerCase() : true;
           }),
-        });
+        }, 'less_of_artist');
+        trackEvent('dj_less_of_artist', { library_size: useLibrary.getState().tracks.length });
       },
 
       keepTrack: (trackId) => {
@@ -258,7 +304,7 @@ export const useDj = create<DjState>()(
             return;
           }
         }
-        runGeneration(set, get, { lockedTrackIds });
+        runGeneration(set, get, { lockedTrackIds }, 'keep_track');
       },
 
       removeTrack: (trackId) => {
@@ -289,6 +335,11 @@ export const useDj = create<DjState>()(
             insufficientReason: trackIds.length === 0 ? 'All tracks were removed. Regenerate or adjust the filters to build a new set.' : cur.insufficientReason,
           },
         });
+        const removedTrack = useLibrary.getState().byId[trackId];
+        trackEvent('dj_track_removed', {
+          ...(removedTrack ? trackInfo(removedTrack) : { track_id: trackId }),
+          remaining_tracks: trackIds.length,
+        });
       },
 
       resetControls: () => {
@@ -300,7 +351,7 @@ export const useDj = create<DjState>()(
           excludedTrackIds: [],
           lockedTrackIds: [],
           nonce: current.nonce + 1,
-        });
+        }, 'reset_controls');
       },
 
       startSession: () => {
@@ -308,7 +359,13 @@ export const useDj = create<DjState>()(
         if (!session) return false;
         const tracks = resolveTracks(session.trackIds);
         if (tracks.length === 0) return false;
-        usePlayer.getState().playTracks(tracks, 0, `AI DJ · ${session.label}`);
+        usePlayer.getState().playTracks(tracks, 0, `AI DJ · ${session.label}`, 'dj');
+        trackEvent('dj_session_started', {
+          category_id: session.categoryId,
+          set_label: session.label,
+          track_count: tracks.length,
+          refinement_status: session.refinement,
+        });
         return true;
       },
     }),

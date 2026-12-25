@@ -5,6 +5,7 @@ import { useMediaQuery } from './hooks/useMediaQuery';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { startTunnelSync } from './lib/tunnelSync';
 import { registerForPush } from './lib/pushRegistration';
+import { track as trackEvent } from './lib/analytics';
 import { useLibrary } from './store/library';
 import { usePlayer } from './store/player';
 import { applyAppearance, useSettings } from './store/settings';
@@ -162,6 +163,9 @@ export default function App(): JSX.Element {
       if (!active) return;
       const prev = serverRef.current;
       serverRef.current = up;
+      if (prev !== null && prev !== up) {
+        trackEvent('backend_status_changed', { online: up });
+      }
       if (prev === null) {
         if (!up) showToast('Server offline');
         // Don't notify on first load — user just opened the app
@@ -194,6 +198,7 @@ export default function App(): JSX.Element {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('share-target') !== null) {
+      trackEvent('share_target_received', { source: 'url_share_target', has_files_param: params.has('files') });
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
@@ -209,6 +214,7 @@ export default function App(): JSX.Element {
         lq.setConsumer(async (params: { files: Array<{ getFile: () => Promise<File> }> }) => {
           if (!params.files || params.files.length === 0) return;
           const files = await Promise.all(params.files.map((entry) => entry.getFile()));
+          trackEvent('share_target_received', { source: 'file_handler', file_count: files.length });
           useUI.getState().setReceiveFiles(files);
         });
       }

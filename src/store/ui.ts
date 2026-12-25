@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Track } from '../types';
+import { track as trackEvent, trackPageView } from '../lib/analytics';
 
 export type Page =
   | { type: 'listen' }
@@ -45,6 +46,23 @@ interface UIState {
   clearMultiSelect: () => void;
 }
 
+function pageMeta(page: Page): { page: string; page_type: string; page_id?: string } {
+  switch (page.type) {
+    case 'album':
+      return { page: 'album', page_type: 'album', page_id: page.key };
+    case 'artist':
+      return { page: 'artist', page_type: 'artist', page_id: page.name };
+    case 'playlist':
+      return { page: 'playlist', page_type: 'playlist', page_id: page.id };
+    case 'mix-detail':
+      return { page: 'mix_detail', page_type: 'mix', page_id: page.id };
+    case 'library':
+      return { page: `library_${page.section ?? 'songs'}`, page_type: 'library', page_id: page.section ?? 'songs' };
+    default:
+      return { page: page.type, page_type: page.type };
+  }
+}
+
 export const useUI = create<UIState>((set, get) => ({
   tab: 'listen',
   pageStack: [{ type: 'listen' }],
@@ -58,7 +76,7 @@ export const useUI = create<UIState>((set, get) => ({
   multiSelectIds: [],
   isMultiSelect: false,
 
-  setTab: (tab) =>
+  setTab: (tab) => {
     set({
       tab,
       pageStack: [
@@ -74,7 +92,9 @@ export const useUI = create<UIState>((set, get) => ({
                   ? { type: 'settings' }
                   : { type: 'search' }
       ]
-    }),
+    });
+    trackPageView(tab, { page_type: 'tab', navigation: 'tab_bar' });
+  },
 
   navigate: (page) => {
     const stack = get().pageStack;
@@ -87,6 +107,7 @@ export const useUI = create<UIState>((set, get) => ({
           if ((top.section ?? 'songs') === (page.section ?? 'songs')) return;
           set({ pageStack: [...stack.slice(0, -1), page] });
           window.scrollTo(0, 0);
+          trackPageView(`library_${page.section ?? 'songs'}`, { page_type: 'library', page_id: page.section ?? 'songs', navigation: 'library_tab' });
           return;
         }
         const aKey = 'key' in top ? top.key : 'id' in top ? top.id : 'name' in top ? top.name : null;
@@ -96,20 +117,39 @@ export const useUI = create<UIState>((set, get) => ({
     }
     set({ pageStack: [...stack, page] });
     window.scrollTo(0, 0);
+    trackPageView(pageMeta(page).page, { ...pageMeta(page), navigation: 'navigate' });
   },
 
   goBack: () => {
     const stack = get().pageStack;
-    if (stack.length > 1) set({ pageStack: stack.slice(0, -1) });
+    if (stack.length > 1) {
+      const nextStack = stack.slice(0, -1);
+      set({ pageStack: nextStack });
+      const top = nextStack[nextStack.length - 1];
+      if (top) trackPageView(pageMeta(top).page, { ...pageMeta(top), navigation: 'back' });
+    }
   },
 
-  openNowPlaying: () => set({ showNowPlaying: true }),
+  openNowPlaying: () => {
+    set({ showNowPlaying: true });
+    trackEvent('now_playing_opened');
+  },
   closeNowPlaying: () => set({ showNowPlaying: false }),
-  openDj: () => set({ djOpen: true, showNowPlaying: false }),
+  openDj: () => {
+    set({ djOpen: true, showNowPlaying: false });
+    trackEvent('dj_opened');
+  },
   closeDj: () => set({ djOpen: false }),
-  toggleQueue: () => set((s) => ({ showQueue: !s.showQueue })),
+  toggleQueue: () => {
+    const next = !get().showQueue;
+    set({ showQueue: next });
+    trackEvent(next ? 'queue_opened' : 'queue_closed');
+  },
   setActionSheet: (trackId) => set({ actionSheetTrackId: trackId }),
-  dismissInstall: () => set({ installBannerDismissed: true }),
+  dismissInstall: () => {
+    set({ installBannerDismissed: true });
+    trackEvent('install_banner_dismissed');
+  },
 
   showToast: (msg) => {
     const nonce = Date.now();

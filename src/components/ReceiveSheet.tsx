@@ -4,6 +4,7 @@ import { useLibrary } from '../store/library';
 import { useSettings } from '../store/settings';
 import { Artwork } from './Artwork';
 import { parseSharePayload, detectConflicts, type ConflictItem, type SharePayload } from '../lib/share';
+import { track as trackEvent } from '../lib/analytics';
 import { downloadAudioViaYtDlp } from '../lib/ytdlp';
 import { blobToDataUrl } from '../lib/metadata';
 import { SpinnerIcon } from './Icons';
@@ -63,6 +64,7 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
         const shareFile = files.find((f) => f.name.endsWith('.json') || f.name.endsWith('.vpr') || f.name.endsWith('.vispr.json') || f.name.endsWith('.bin'));
 
         if (!shareFile) {
+          trackEvent('share_receive_failed', { stage: 'no_file', file_count: files.length });
           if (!cancelled) {
             setErrorMsg('No shareable files found. Send a JSON file from Vispr.');
             setPhase('error');
@@ -75,6 +77,7 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
           const text = await shareFile.text();
           p = parseSharePayload(text);
         } catch {
+          trackEvent('share_receive_failed', { stage: 'parse' });
           if (!cancelled) {
             setErrorMsg('This file is not a Vispr share. Make sure the sender shared from Vispr.');
             setPhase('error');
@@ -85,6 +88,7 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
         if (cancelled) return;
 
         if (!p.tracks || p.tracks.length === 0) {
+          trackEvent('share_receive_failed', { stage: 'empty', share_type: p.type });
           if (!cancelled) {
             setErrorMsg('Share file contains no tracks.');
             setPhase('error');
@@ -93,6 +97,15 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
         }
 
         const items = detectConflicts(p.tracks, existingTracks);
+        trackEvent('share_received', {
+          share_type: p.type,
+          track_count: p.tracks.length,
+          with_audio: p.tracks.filter((t) => Boolean(t.audioData)).length,
+          with_youtube: p.tracks.filter((t) => !t.audioData && Boolean(t.youtubeId)).length,
+          new_count: items.filter((i) => i.status === 'new').length,
+          exact_count: items.filter((i) => i.status === 'exact').length,
+          conflict_count: items.filter((i) => i.status === 'conflict').length,
+        });
         if (!cancelled) {
           parsedRef.current = true;
           setPayload(p);
@@ -100,6 +113,7 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
           setPhase('review');
         }
       } catch {
+        trackEvent('share_receive_failed', { stage: 'unexpected' });
         if (!cancelled) {
           setErrorMsg('Something went wrong while reading the share.');
           setPhase('error');
@@ -126,12 +140,16 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
     const totalToImport = conflicts.length;
     let done = 0;
     const trackIdsForPlaylist: string[] = [];
+    let importedN = 0;
+    let skippedN = 0;
+    let failedN = 0;
 
     for (const item of conflicts) {
       if (!mountedRef.current) return;
 
       if (item.status === 'exact') {
         setSkipped((s) => s + 1);
+        skippedN++;
         trackIdsForPlaylist.push(item.existing!.id);
         done++;
         setImportProgress({ done, total: totalToImport, label: `Skipped: ${item.incoming.title} (already in library)` });
@@ -140,6 +158,7 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
 
       if (item.status === 'conflict' && applyAllChoice !== 'incoming') {
         setSkipped((s) => s + 1);
+        skippedN++;
         trackIdsForPlaylist.push(item.existing!.id);
         done++;
         setImportProgress({ done, total: totalToImport, label: `Skipped: ${item.incoming.title} (kept yours)` });
@@ -158,6 +177,7 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
         } else if (inc.youtubeId && ytdlpServer) {
           if (!backendAlive) {
             setFailed((f) => f + 1);
+            failedN++;
             done++;
             setImportProgress({ done, total: totalToImport, label: `Skipped: ${inc.title} (backend offline)` });
             continue;
@@ -170,6 +190,7 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
 
         if (!audioBlob) {
           setFailed((f) => f + 1);
+          failedN++;
           done++;
           setImportProgress({ done, total: totalToImport, label: `Failed: ${inc.title} (no audio source)` });
           continue;
@@ -212,8 +233,10 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
         try { await db.saveFileBlob(trackId, blobFile); } catch { /* skip */ }
         await useLibrary.getState().addTracks([track]);
         trackIdsForPlaylist.push(trackId);
+        importedN++;
         if (mountedRef.current) setImported((i) => i + 1);
       } catch {
+        failedN++;
         if (mountedRef.current) setFailed((f) => f + 1);
       }
 
@@ -234,6 +257,15 @@ export function ReceiveSheet({ files, onClose }: ReceiveSheetProps): JSX.Element
       }
     }
 
+    trackEvent('share_imported', {
+      share_type: payload?.type ?? 'unknown',
+      imported: importedN,
+      skipped: skippedN,
+      failed: failedN,
+      total: conflicts.length,
+      kept_mine: applyAllChoice !== 'incoming',
+      playlist_saved: Boolean(payload?.type === 'playlist' && payload.playlistName && trackIdsForPlaylist.length > 0),
+    });
     setPhase('done');
   };
 

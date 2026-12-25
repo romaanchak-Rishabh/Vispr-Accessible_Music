@@ -1,8 +1,38 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { MusicProvider } from '../lib/providers';
+import { track as trackEvent } from '../lib/analytics';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+
+// Dedupe settings telemetry so typing in a text field or re-selecting the same
+// option never floods the analytics queue (and never log secret values).
+const lastLoggedSetting: Record<string, string> = {};
+function logSetting(setting: string, value: string | boolean | number): void {
+  const key = String(value);
+  if (lastLoggedSetting[setting] === key) return;
+  lastLoggedSetting[setting] = key;
+  trackEvent('setting_changed', { setting, value });
+}
+
+let serverLogTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleServerHostLog(url: string): void {
+  if (serverLogTimer) clearTimeout(serverLogTimer);
+  serverLogTimer = setTimeout(() => {
+    serverLogTimer = null;
+    if (!url) {
+      logSetting('ytdlp_server', 'none');
+      return;
+    }
+    let host = 'custom';
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      host = 'custom';
+    }
+    logSetting('ytdlp_server', host.endsWith('.trycloudflare.com') ? 'shared_tunnel' : host);
+  }, 1500);
+}
 
 export const ACCENTS = [
   { id: 'red', label: 'Red', color: '#fa233b' },
@@ -46,14 +76,39 @@ export const useSettings = create<SettingsState>()(
       provider: 'ytdlp',
       theme: 'system',
       accent: 'red',
-      setProvider: (provider) => set({ provider }),
-      setYtdlpServer: (ytdlpServer) => set({ ytdlpServer: ytdlpServer.trim().replace(/\/+$/, '') }),
-      setServerMode: (serverMode) => set({ serverMode }),
-      setYtdlpToken: (ytdlpToken) => set({ ytdlpToken: ytdlpToken.trim() }),
-      setConfirmImport: (confirmImport) => set({ confirmImport }),
-      setYoutubeApiKey: (youtubeApiKey) => set({ youtubeApiKey: youtubeApiKey.trim() }),
-      setTheme: (theme) => set({ theme }),
-      setAccent: (accent) => set({ accent })
+      setProvider: (provider) => {
+        set({ provider });
+        logSetting('provider', provider);
+      },
+      setYtdlpServer: (ytdlpServer) => {
+        const url = ytdlpServer.trim().replace(/\/+$/, '');
+        set({ ytdlpServer: url });
+        scheduleServerHostLog(url);
+      },
+      setServerMode: (serverMode) => {
+        set({ serverMode });
+        logSetting('server_mode', serverMode);
+      },
+      setYtdlpToken: (ytdlpToken) => {
+        set({ ytdlpToken: ytdlpToken.trim() });
+        logSetting('ytdlp_token', ytdlpToken.trim() ? 'set' : 'empty');
+      },
+      setConfirmImport: (confirmImport) => {
+        set({ confirmImport });
+        logSetting('confirm_import', confirmImport);
+      },
+      setYoutubeApiKey: (youtubeApiKey) => {
+        set({ youtubeApiKey: youtubeApiKey.trim() });
+        logSetting('youtube_api_key', youtubeApiKey.trim() ? 'set' : 'empty');
+      },
+      setTheme: (theme) => {
+        set({ theme });
+        logSetting('theme', theme);
+      },
+      setAccent: (accent) => {
+        set({ accent });
+        logSetting('accent', accent);
+      }
     }),
     { name: 'app-settings', storage: createJSONStorage(() => localStorage) }
   )

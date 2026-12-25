@@ -16,6 +16,7 @@ import { DJ_CATEGORIES, inferTrackEnergy, energyLabel } from '../lib/djEngine';
 import { getTrackProfile } from '../lib/classifier';
 import { Artwork } from './Artwork';
 import { formatArtist } from '../types';
+import { ledgerRecordPlay, track as trackEvent, trackInfo } from '../lib/analytics';
 import { ChevronLeftIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SpinnerIcon, MusicNoteIcon, TrashIcon, LockIcon, SearchIcon, CloseIcon, ShuffleIcon } from './Icons';
 
 function categoryFor(id: string) {
@@ -95,6 +96,7 @@ export function DjMode(): JSX.Element | null {
   const activeTimeRef = useRef(0);
   const activeSeekRef = useRef<((sec: number) => void) | null>(null);
   const playRefs = useRef(new Map<string, { current: (() => boolean) | null }>());
+  const lastCuratedPlayRef = useRef('');
 
   const playRefFor = (songId: string): { current: (() => boolean) | null } => {
     let ref = playRefs.current.get(songId);
@@ -231,6 +233,47 @@ export function DjMode(): JSX.Element | null {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categoryId, catalogSets.length]);
 
+  // Record curated (YouTube) DJ track plays once per track start, feeding both
+  // PostHog and the local daily listening ledger (the main player records the
+  // generated local-library AI DJ sets itself).
+  useEffect(() => {
+    if (!djOpen || step !== 'set' || !catalogActuallyPlaying) return;
+    const t = catalogSet[catalogIndex];
+    if (!t) return;
+    const key = `${catalogEpoch}:${catalogIndex}:${t.songId}`;
+    if (lastCuratedPlayRef.current === key) return;
+    lastCuratedPlayRef.current = key;
+    const cat = categoryFor(categoryId);
+    const info = {
+      id: t.songId,
+      title: t.title,
+      artist: t.artist,
+      album: cat.label,
+      duration: t.durationSec,
+      genre1: t.subtype || undefined,
+      language: t.language || undefined,
+      tags: t.tags,
+    };
+    const contextName = `AI DJ · ${activeCatalogSet?.label ?? cat.label}`;
+    ledgerRecordPlay(info, 'dj_curated');
+    trackEvent('track_play', {
+      ...trackInfo(info),
+      trigger: 'dj_curated',
+      source_surface: 'dj_curated',
+      context_name: contextName,
+      context_type: 'dj',
+      queue_length: catalogSet.length,
+      queue_index: catalogIndex,
+      shuffle: false,
+      repeat: 'off',
+      crossfade: crossfadeOn,
+      hook_mode: playHookOnly && !t.playFull,
+      video_id: t.youtubeId,
+      played_at_hour: new Date().getHours(),
+      day_of_week: new Date().getDay(),
+    });
+  }, [djOpen, step, catalogActuallyPlaying, catalogIndex, catalogEpoch, catalogSet, categoryId, activeCatalogSet, crossfadeOn, playHookOnly]);
+
   const libraryToCatalogTracks = (ids: string[]): CuratedCatalogTrack[] => {
     const out: CuratedCatalogTrack[] = [];
     for (const id of ids) {
@@ -317,6 +360,9 @@ export function DjMode(): JSX.Element | null {
 
   const toggleSetSelection = (id: string): void => {
     haptic('selection');
+    const wasSelected = selectedSetIds.includes(id);
+    const nextCount = wasSelected ? selectedSetIds.length - 1 : selectedSetIds.length + 1;
+    trackEvent('dj_set_toggled', { set_id: id, selected: !wasSelected, selected_count: nextCount });
     setSelectedSetIds((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]);
   };
 
@@ -344,6 +390,17 @@ export function DjMode(): JSX.Element | null {
       .map((id) => bySong.get(id))
       .filter((t): t is CuratedCatalogTrack => Boolean(t));
     if (next.length !== catalogSet.length) return;
+    const fromIndex = catalogSet.findIndex((t, i) => t.songId !== next[i]?.songId);
+    const movedId = fromIndex >= 0 ? catalogSet[fromIndex].songId : undefined;
+    const toIndex = movedId ? next.findIndex((t) => t.songId === movedId) : -1;
+    if (fromIndex >= 0 && toIndex >= 0) {
+      trackEvent('dj_queue_reordered', {
+        method: 'drag',
+        from_index: fromIndex,
+        to_index: toIndex,
+        track_count: next.length,
+      });
+    }
     applyCatalogOrder(next);
   };
 
@@ -353,6 +410,7 @@ export function DjMode(): JSX.Element | null {
     const next = [...catalogSet];
     [next[from], next[to]] = [next[to], next[from]];
     haptic('light');
+    trackEvent('dj_queue_reordered', { method: 'keyboard', from_index: from, to_index: to, track_count: next.length });
     applyCatalogOrder(next);
   };
 
@@ -437,6 +495,13 @@ export function DjMode(): JSX.Element | null {
       setCatalogActuallyPlaying(false);
       setCatalogPlaying(true);
       showToast('Playing curated set');
+      trackEvent('dj_curated_started', {
+        category_id: categoryId,
+        set_ids: selectedSetIds.length > 0 ? selectedSetIds : activeCatalogSet ? [activeCatalogSet.id] : [],
+        track_count: catalogSet.length,
+        hook_mode: playHookOnly,
+        crossfade: crossfadeOn,
+      });
       return;
     }
     const session = useDj.getState().session;
@@ -447,7 +512,8 @@ export function DjMode(): JSX.Element | null {
         usePlayer.getState().playTracks(
           shuffleTracks(tracks, (arr) => arr.map((t) => t.id).join('|') === prevIds),
           0,
-          `AI DJ · ${session.label}`
+          `AI DJ · ${session.label}`,
+          'dj'
         );
         showToast('AI DJ set started playing');
       }
@@ -472,6 +538,13 @@ export function DjMode(): JSX.Element | null {
         // timeout; let the user tap Play (a real gesture) so audio is audible.
         setCatalogPlaying(!isTouchDevice());
         setIsGenerating(false);
+        trackEvent('dj_curated_set_built', {
+          category_id: categoryId,
+          set_ids: ids,
+          track_count: built.length,
+          set_count: ids.length,
+          hook_mode: playHookOnly,
+        });
         return;
       }
       generate();
@@ -733,6 +806,7 @@ export function DjMode(): JSX.Element | null {
                           haptic('medium');
                           const active = catalogSet[catalogIndex];
                           if (active && !active.playFull && catalogPlaying) setCatalogActuallyPlaying(false);
+                          trackEvent('dj_play_mode_toggled', { hook_mode: !playHookOnly, track_id: active?.songId });
                           setPlayHookOnly((v) => !v);
                         }} aria-pressed={!playHookOnly} aria-label={playHookOnly ? 'Switch to full songs' : 'Switch to hook mode'} title={playHookOnly ? 'Hook mode' : 'Full songs'}>
                           <MusicNoteIcon size={18} />

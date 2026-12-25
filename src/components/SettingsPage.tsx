@@ -9,6 +9,14 @@ import { exportLibrary, importLibrary, type ImportProgress } from '../lib/backup
 import { ReceiveSheet } from './ReceiveSheet';
 import { SpinnerIcon } from './Icons';
 import { useUI } from '../store/ui';
+import {
+  ANALYTICS_APP_VERSION,
+  getAnalyticsStatus,
+  getDeviceLabel,
+  isAnalyticsEnabled,
+  setAnalyticsEnabled,
+  setDeviceLabel,
+} from '../lib/analytics';
 
 function SectionTitle({ children }: { children: string }): JSX.Element {
   return (
@@ -74,6 +82,10 @@ export function SettingsPage(): JSX.Element {
 
   const crossfade = usePlayer((s) => s.crossfade);
   const toggleCrossfade = usePlayer((s) => s.toggleCrossfade);
+
+  const [analyticsOn, setAnalyticsOn] = useState(() => isAnalyticsEnabled());
+  const [deviceLabel, setDeviceLabelState] = useState(() => getDeviceLabel());
+  const analyticsStatus = getAnalyticsStatus();
 
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -156,6 +168,47 @@ export function SettingsPage(): JSX.Element {
         <Row label="Crossfade between songs">
           <Switch on={crossfade} onChange={() => toggleCrossfade()} />
         </Row>
+      </div>
+
+      <SectionTitle>Privacy</SectionTitle>
+      <div className="group" style={{ marginTop: 0 }}>
+        <Row label="Anonymous analytics & daily digest">
+          <Switch
+            on={analyticsOn}
+            onChange={(v) => {
+              setAnalyticsEnabled(v);
+              setAnalyticsOn(v);
+            }}
+          />
+        </Row>
+        <div style={{ padding: '12px 16px 14px', borderTop: '0.5px solid var(--separator)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <span style={{ fontSize: 12, color: 'var(--label-secondary)', lineHeight: 1.45 }}>
+            Sends anonymous usage and listening events (random install ID, no name or email) to PostHog Cloud, and once a day a short listening digest to the app owner&apos;s Telegram. The on-device recommender never uploads your library. Turn this off to stop all analytics and delete anything queued.
+          </span>
+          <input
+            className="search-input"
+            style={{ paddingLeft: 12, fontSize: 14 }}
+            placeholder="Device label (optional, e.g. Rishabh's phone)"
+            value={deviceLabel}
+            maxLength={40}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDeviceLabelState(v);
+              setDeviceLabel(v);
+            }}
+            autoCorrect="off"
+            autoCapitalize="off"
+            disabled={!analyticsOn}
+          />
+          <span style={{ fontSize: 11, color: 'var(--label-secondary)', lineHeight: 1.4 }}>
+            Install ID: {analyticsStatus.installId.slice(0, 8)}… ·{' '}
+            {analyticsStatus.configured
+              ? analyticsStatus.enabled
+                ? `Analytics on${analyticsStatus.queued > 0 ? ` · ${analyticsStatus.queued} queued` : ''}`
+                : 'Analytics off'
+              : 'Analytics key not configured'}
+          </span>
+        </div>
       </div>
 
       <SectionTitle>Import</SectionTitle>
@@ -428,7 +481,7 @@ export function SettingsPage(): JSX.Element {
       <SectionTitle>About</SectionTitle>
       <div className="group" style={{ marginTop: 0 }}>
         <Row label="Version">
-          <span style={{ fontSize: 15, color: 'var(--label-secondary)' }}>1.1.1</span>
+          <span style={{ fontSize: 15, color: 'var(--label-secondary)' }}>{ANALYTICS_APP_VERSION}</span>
         </Row>
         <div style={{ padding: '10px 16px 14px', borderTop: '0.5px solid var(--separator)', fontSize: 12, color: 'var(--label-secondary)' }}>
           Vispr — your personal offline music library. Install it from your browser menu (&quot;Add to Home Screen&quot;) for the full app experience.

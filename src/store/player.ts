@@ -3,6 +3,13 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Track, HistoryEntry } from '../types';
 import { useUI } from './ui';
 import { PLAYBACK_MODE_ORDER, type PlaybackMode } from '../lib/audioAnalysis';
+import {
+  ledgerAddListenSeconds,
+  ledgerRecordPlay,
+  resolvePlaySource,
+  track as trackEvent,
+  trackInfo,
+} from '../lib/analytics';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -39,7 +46,7 @@ interface PlayerState {
   analysisVersion: number;
   playbackError: string | null;
 
-  playTracks: (tracks: Track[], startIndex?: number, contextName?: string) => void;
+  playTracks: (tracks: Track[], startIndex?: number, contextName?: string, source?: string) => void;
   playTrackNext: (track: Track) => void;
   playTrackLater: (track: Track) => void;
   togglePlay: () => void;
@@ -101,8 +108,25 @@ export const usePlayer = create<PlayerState>()(
       analysisVersion: 0,
       playbackError: null,
 
-      playTracks: (tracks, startIndex = 0, contextName = undefined) => {
+      playTracks: (tracks, startIndex = 0, contextName = undefined, source = undefined) => {
         if (tracks.length === 0) return;
+        const prev = get();
+        const prevTrack = prev.queue[prev.index];
+        if (prevTrack && prev.isPlaying) {
+          const skipped = !tracks[startIndex] || tracks[startIndex].id !== prevTrack.id;
+          if (skipped) {
+            const pos = prev.currentTime;
+            trackEvent('track_skip', {
+              ...trackInfo(prevTrack),
+              trigger: 'play_new_queue',
+              position_seconds: Math.round(pos),
+              duration_seconds: Math.round(prev.duration || prevTrack.duration || 0),
+              percent_played: prev.duration > 0 ? Math.round((pos / prev.duration) * 100) : undefined,
+              context_name: prev.contextName ?? undefined,
+              context_type: resolvePlaySource(undefined, prev.contextName),
+            });
+          }
+        }
         const startTrack = tracks[startIndex] ?? tracks[0];
         set({
           queue: [...tracks],
@@ -115,7 +139,7 @@ export const usePlayer = create<PlayerState>()(
           playbackError: null,
           seekTo: { time: 0, nonce: Date.now() }
         });
-        recordPlay(set, get, startTrack);
+        recordPlay(set, get, startTrack, { trigger: 'play_tracks', source, contextName });
       },
 
       playTrackNext: (track) => {
@@ -130,6 +154,7 @@ export const usePlayer = create<PlayerState>()(
           update.originalQueue = origFiltered;
         }
         set(update);
+        trackEvent('queue_add', { ...trackInfo(track), position: 'next', queue_length: filtered.length });
       },
 
       playTrackLater: (track) => {
@@ -143,26 +168,84 @@ export const usePlayer = create<PlayerState>()(
           update.originalQueue = origFiltered;
         }
         set(update);
+        trackEvent('queue_add', { ...trackInfo(track), position: 'later', queue_length: filtered.length });
       },
 
-      togglePlay: () => set((s) => ({ isPlaying: !s.isPlaying && s.queue.length > 0, playbackError: s.isPlaying ? s.playbackError : null })),
-      pause: () => set({ isPlaying: false }),
-      resume: () => set((s) => ({ isPlaying: s.queue.length > 0 })),
+      togglePlay: () => {
+        const st = get();
+        const nextPlaying = !st.isPlaying && st.queue.length > 0;
+        set({ isPlaying: nextPlaying, playbackError: st.isPlaying ? st.playbackError : null });
+        const tr = st.queue[st.index];
+        if (tr) {
+          trackEvent(nextPlaying ? 'playback_resume' : 'playback_pause', {
+            ...trackInfo(tr),
+            trigger: 'toggle_play',
+            position_seconds: Math.round(st.currentTime),
+            duration_seconds: Math.round(st.duration || tr.duration || 0),
+            context_name: st.contextName ?? undefined,
+            context_type: resolvePlaySource(undefined, st.contextName),
+          });
+        }
+      },
+      pause: () => {
+        const st = get();
+        if (!st.isPlaying) return;
+        set({ isPlaying: false });
+        const tr = st.queue[st.index];
+        if (tr) {
+          trackEvent('playback_pause', {
+            ...trackInfo(tr),
+            trigger: 'pause',
+            position_seconds: Math.round(st.currentTime),
+            duration_seconds: Math.round(st.duration || tr.duration || 0),
+            context_name: st.contextName ?? undefined,
+            context_type: resolvePlaySource(undefined, st.contextName),
+          });
+        }
+      },
+      resume: () => {
+        const st = get();
+        if (st.isPlaying || st.queue.length === 0) return;
+        set({ isPlaying: true });
+        const tr = st.queue[st.index];
+        if (tr) {
+          trackEvent('playback_resume', {
+            ...trackInfo(tr),
+            trigger: 'resume',
+            position_seconds: Math.round(st.currentTime),
+            duration_seconds: Math.round(st.duration || tr.duration || 0),
+            context_name: st.contextName ?? undefined,
+            context_type: resolvePlaySource(undefined, st.contextName),
+          });
+        }
+      },
 
       next: (auto = false) => {
-        const { index, queue, repeat } = get();
+        const st = get();
+        const { index, queue, repeat } = st;
         if (queue.length === 0) return;
+        const current = queue[index];
         if (auto && repeat === 'one') {
           set({ currentTime: 0, seekTo: { time: 0, nonce: Date.now() }, isPlaying: true });
+          if (current) {
+            trackEvent('repeat_one_restart', {
+              ...trackInfo(current),
+              trigger: 'auto_repeat_one',
+              context_name: st.contextName ?? undefined,
+              context_type: resolvePlaySource(undefined, st.contextName),
+            });
+          }
           return;
         }
         if (index < queue.length - 1) {
           const nextIndex = index + 1;
+          if (!auto && current) emitSkip(st, 'next');
           set({ index: nextIndex, currentTime: 0, duration: 0, isPlaying: true, seekTo: { time: 0, nonce: Date.now() } });
-          recordPlay(set, get, queue[nextIndex]);
+          recordPlay(set, get, queue[nextIndex], { trigger: auto ? 'auto_advance' : 'next' });
         } else if (repeat === 'all') {
+          if (!auto && current) emitSkip(st, 'next');
           set({ index: 0, currentTime: 0, duration: 0, isPlaying: true, seekTo: { time: 0, nonce: Date.now() } });
-          recordPlay(set, get, queue[0]);
+          recordPlay(set, get, queue[0], { trigger: auto ? 'auto_advance_repeat_all' : 'next_repeat_all' });
         } else {
           set({ isPlaying: false, currentTime: 0 });
           useUI
@@ -178,11 +261,22 @@ export const usePlayer = create<PlayerState>()(
       },
 
       previous: () => {
-        const { index, queue, currentTime } = get();
+        const st = get();
+        const { index, queue, currentTime } = st;
         if (queue.length === 0) return;
+        const current = queue[index];
         // If more than 3s into the track, restart it
         if (currentTime > 3) {
           set({ currentTime: 0, seekTo: { time: 0, nonce: Date.now() }, isPlaying: true });
+          if (current) {
+            trackEvent('track_restart', {
+              ...trackInfo(current),
+              trigger: 'previous_restart',
+              position_seconds: Math.round(currentTime),
+              context_name: st.contextName ?? undefined,
+              context_type: resolvePlaySource(undefined, st.contextName),
+            });
+          }
           return;
         }
         // At the start of the first track — show toast and restart
@@ -193,11 +287,26 @@ export const usePlayer = create<PlayerState>()(
         }
         // Go to previous track
         const prevIndex = index - 1;
+        if (current) emitSkip(st, 'previous');
         set({ index: prevIndex, currentTime: 0, duration: 0, isPlaying: true, seekTo: { time: 0, nonce: Date.now() } });
-        recordPlay(set, get, queue[prevIndex]);
+        recordPlay(set, get, queue[prevIndex], { trigger: 'previous' });
       },
 
-      seek: (time) => set({ currentTime: time, seekTo: { time, nonce: Date.now() } }),
+      seek: (time) => {
+        const st = get();
+        const tr = st.queue[st.index];
+        if (tr) {
+          trackEvent('playback_seek', {
+            ...trackInfo(tr),
+            from_seconds: Math.round(st.currentTime),
+            to_seconds: Math.round(time),
+            duration_seconds: Math.round(st.duration || tr.duration || 0),
+            context_name: st.contextName ?? undefined,
+            context_type: resolvePlaySource(undefined, st.contextName),
+          });
+        }
+        set({ currentTime: time, seekTo: { time, nonce: Date.now() } });
+      },
 
       skipForward: (seconds = 5) => {
         const { currentTime, duration } = get();
@@ -231,38 +340,50 @@ export const usePlayer = create<PlayerState>()(
           set({ shuffle: false, queue: restored, index: newIndex });
           useUI.getState().showToast('Shuffle Off');
         }
+        trackEvent('shuffle_toggled', { enabled: !shuffle, queue_length: queue.length });
       },
 
       cycleRepeat: () => {
         const next = get().repeat === 'off' ? 'all' : get().repeat === 'all' ? 'one' : 'off';
         set({ repeat: next });
         useUI.getState().showToast(next === 'off' ? 'Repeat Off' : next === 'all' ? 'Repeat All' : 'Repeat One');
+        trackEvent('repeat_changed', { repeat: next });
       },
 
-      toggleCrossfade: () => set((s) => ({ crossfade: !s.crossfade })),
+      toggleCrossfade: () => {
+        const next = !get().crossfade;
+        set((s) => ({ crossfade: !s.crossfade }));
+        trackEvent('crossfade_toggled', { enabled: next });
+      },
 
       removeFromQueue: (queueIndex) => {
         const { queue, index } = get();
         if (queueIndex < 0 || queueIndex >= queue.length) return;
+        const removed = queue[queueIndex];
+        const wasCurrent = queueIndex === index;
         // Cannot remove tracks at or before the current playing index
         if (queueIndex < index) {
           const newQueue = queue.filter((_, i) => i !== queueIndex);
           set({ queue: newQueue, index: index - 1 });
+          if (removed) trackEvent('queue_remove', { ...trackInfo(removed), was_current: wasCurrent, queue_length: newQueue.length });
           return;
         }
         if (queueIndex === index) {
           // Removing the currently playing track
           if (queue.length <= 1) {
             set({ queue: [], index: 0, isPlaying: false, currentTime: 0, duration: 0 });
+            if (removed) trackEvent('queue_remove', { ...trackInfo(removed), was_current: true, queue_length: 0 });
           } else {
             const newQueue = queue.filter((_, i) => i !== queueIndex);
             const newIndex = index >= newQueue.length ? 0 : index;
             set({ queue: newQueue, index: newIndex, currentTime: 0, duration: 0, seekTo: { time: 0, nonce: Date.now() } });
+            if (removed) trackEvent('queue_remove', { ...trackInfo(removed), was_current: true, queue_length: newQueue.length });
           }
           return;
         }
         const newQueue = queue.filter((_, i) => i !== queueIndex);
         set({ queue: newQueue });
+        if (removed) trackEvent('queue_remove', { ...trackInfo(removed), was_current: false, queue_length: newQueue.length });
       },
 
       moveInQueue: (from, to) => {
@@ -274,11 +395,14 @@ export const usePlayer = create<PlayerState>()(
         const [moved] = newQueue.splice(from, 1);
         newQueue.splice(to, 0, moved);
         set({ queue: newQueue });
+        if (moved) trackEvent('queue_reorder', { ...trackInfo(moved), from_index: from, to_index: to, queue_length: newQueue.length });
       },
 
       clearUpNext: () => {
         const { queue, index } = get();
+        const removedCount = Math.max(0, queue.length - (index + 1));
         set({ queue: queue.slice(0, index + 1) });
+        if (removedCount > 0) trackEvent('queue_clear', { removed_count: removedCount });
       },
 
       setPlaybackMode: (trackId, mode) =>
@@ -301,6 +425,7 @@ export const usePlayer = create<PlayerState>()(
         const key = monthKey(Date.now());
         const monthBucket = { ...(monthlyListenTime[key] ?? {}) };
         monthBucket[trackId] = (monthBucket[trackId] ?? 0) + seconds;
+        ledgerAddListenSeconds(trackId, seconds);
         set({
           listenTime: { ...listenTime, [trackId]: (listenTime[trackId] ?? 0) + seconds },
           totalListeningTime: totalListeningTime + seconds,
@@ -340,15 +465,39 @@ function stripArtwork(t: Track): Track {
   return { ...t, artwork: undefined };
 }
 
-function recordPlay(set: SetFn, get: () => PlayerState, track: Track): void {
+function emitSkip(
+  st: PlayerState,
+  trigger: 'next' | 'previous'
+): void {
+  const track = st.queue[st.index];
+  if (!track) return;
+  const duration = st.duration || track.duration || 0;
+  trackEvent('track_skip', {
+    ...trackInfo(track),
+    trigger,
+    position_seconds: Math.round(st.currentTime),
+    duration_seconds: Math.round(duration),
+    percent_played: duration > 0 ? Math.round((st.currentTime / duration) * 100) : undefined,
+    context_name: st.contextName ?? undefined,
+    context_type: resolvePlaySource(undefined, st.contextName),
+  });
+}
+
+function recordPlay(
+  set: SetFn,
+  get: () => PlayerState,
+  track: Track,
+  opts?: { trigger?: string; source?: string; contextName?: string | null }
+): void {
   const state = get();
   const snapshot: Track = { ...track, artwork: undefined };
-  const entry: HistoryEntry = { track: snapshot, playedAt: Date.now() };
+  const now = Date.now();
+  const entry: HistoryEntry = { track: snapshot, playedAt: now };
   const recent = [entry, ...state.recentlyPlayed.filter((e) => e.track.id !== track.id)].slice(0, 100);
   const counts = { ...state.playCounts };
   counts[track.id] = (counts[track.id] ?? 0) + 1;
-  const firstPlayed = state.firstPlayedAt[track.id] ? state.firstPlayedAt : { ...state.firstPlayedAt, [track.id]: Date.now() };
-  const key = monthKey(Date.now());
+  const firstPlayed = state.firstPlayedAt[track.id] ? state.firstPlayedAt : { ...state.firstPlayedAt, [track.id]: now };
+  const key = monthKey(now);
   const monthBucket = { ...(state.monthlyPlays[key] ?? {}) };
   monthBucket[track.id] = (monthBucket[track.id] ?? 0) + 1;
   set({
@@ -357,4 +506,26 @@ function recordPlay(set: SetFn, get: () => PlayerState, track: Track): void {
     firstPlayedAt: firstPlayed,
     monthlyPlays: { ...state.monthlyPlays, [key]: monthBucket }
   });
+  try {
+    const contextName = opts && 'contextName' in opts ? opts.contextName : state.contextName;
+    const source = resolvePlaySource(opts?.source, contextName);
+    ledgerRecordPlay(track, source);
+    trackEvent('track_play', {
+      ...trackInfo(track),
+      trigger: opts?.trigger ?? 'play',
+      context_name: contextName ?? undefined,
+      context_type: source,
+      queue_length: state.queue.length,
+      queue_index: state.index,
+      shuffle: state.shuffle,
+      repeat: state.repeat,
+      crossfade: state.crossfade,
+      played_at_hour: new Date(now).getHours(),
+      day_of_week: new Date(now).getDay(),
+      is_favourite: Boolean(track.favouritedAt),
+      play_count_before: (state.playCounts[track.id] ?? 0),
+    });
+  } catch {
+    /* analytics must never break playback */
+  }
 }

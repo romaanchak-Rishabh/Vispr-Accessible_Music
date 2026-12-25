@@ -7,6 +7,12 @@
       "includeFiles": "api/v2/**"
     }
   },
+  "rewrites": [
+    {
+      "source": "/ingest/:path*",
+      "destination": "https://us.i.posthog.com/:path*"
+    }
+  ],
   "headers": [
     {
       "source": "/sw.js",

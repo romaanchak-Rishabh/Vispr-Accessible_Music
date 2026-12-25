@@ -4,6 +4,7 @@ import * as db from '../lib/db';
 import { pickDirectory, ensurePermission, scanMusicDirectory, supportsDirectoryPicker, type DirHandle } from '../lib/fsAccess';
 import { useSettings } from './settings';
 import { eraToYear } from '../lib/tags';
+import { track as trackEvent, trackInfo } from '../lib/analytics';
 import type { YtItem } from '../lib/ytdlp';
 import type { MusicProvider, ProviderResult } from '../lib/providers';
 import {
@@ -290,6 +291,10 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const ok = await ensurePermission(dir, true);
     if (!ok) return false;
     await runScan(set, get, dir);
+    trackEvent('library_folder_connected', {
+      tracks_found: get().lastScanCount ?? 0,
+      total_tracks: get().tracks.length,
+    });
     return true;
   },
 
@@ -323,21 +328,33 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const ok = await ensurePermission(h as unknown as DirHandle, true);
     if (!ok) return false;
     await runScan(set, get, h as unknown as DirHandle);
+    trackEvent('library_rescanned', {
+      tracks_found: get().lastScanCount ?? 0,
+      total_tracks: get().tracks.length,
+    });
     return true;
   },
 
   importFromUrl: async (url) => {
-    const resp = await fetch(url, { mode: 'cors' });
-    if (!resp.ok) throw new Error(`Download failed (HTTP ${resp.status})`);
-    const blob = await resp.blob();
-    let name = decodeURIComponent((url.split('?')[0].split('#')[0].split('/').pop() ?? '').trim()) || 'download';
-    if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
-      const ct = blob.type.split('/')[1]?.split(';')[0];
-      name += ct && /^(mpeg|mp3)$/.test(ct) ? '.mp3' : ct ? `.${ct.replace('x-', '')}` : '.mp3';
+    let host = 'unknown';
+    try { host = new URL(url).hostname; } catch { /* ignore */ }
+    try {
+      const resp = await fetch(url, { mode: 'cors' });
+      if (!resp.ok) throw new Error(`Download failed (HTTP ${resp.status})`);
+      const blob = await resp.blob();
+      let name = decodeURIComponent((url.split('?')[0].split('#')[0].split('/').pop() ?? '').trim()) || 'download';
+      if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
+        const ct = blob.type.split('/')[1]?.split(';')[0];
+        name += ct && /^(mpeg|mp3)$/.test(ct) ? '.mp3' : ct ? `.${ct.replace('x-', '')}` : '.mp3';
+      }
+      const file = new File([blob], name, { type: blob.type || 'audio/mpeg', lastModified: Date.now() });
+      await saveCopyToDownloadFolder(name, blob);
+      await get().addFiles([file]);
+      trackEvent('import_url', { host, success: true, size_bytes: blob.size });
+    } catch (err) {
+      trackEvent('import_url', { host, success: false, error_type: err instanceof Error ? err.message.slice(0, 80) : 'unknown' });
+      throw err;
     }
-    const file = new File([blob], name, { type: blob.type || 'audio/mpeg', lastModified: Date.now() });
-    await saveCopyToDownloadFolder(name, blob);
-    await get().addFiles([file]);
   },
 
   addFiles: async (files) => {
@@ -389,6 +406,12 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     await Promise.all(Array.from({ length: Math.min(6, audioFiles.length) }, worker));
 
     await finalizeImport(set, get, newTracks);
+    trackEvent('import_files', {
+      file_count: files.length,
+      audio_count: audioFiles.length,
+      imported_count: newTracks.length,
+      total_tracks: get().tracks.length,
+    });
     return newTracks.map((t) => t.id);
   },
 
@@ -410,6 +433,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     await db.saveFileBlob(track.id, file);
     await saveCopyToDownloadFolder(file.name, file);
     await finalizeImport(set, get, [track]);
+    trackEvent('import_file_with_meta', { ...trackInfo(track), size_bytes: file.size });
     return track;
   },
 
@@ -424,10 +448,12 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     try {
       items = await resolveViaYtDlp(ytdlpServer, ytdlpToken, url);
     } catch (err) {
+      trackEvent('import_youtube', { success: false, stage: 'resolve', failed_count: 0, imported_count: 0 });
       set({ scanning: false, scanProgress: null });
       throw err;
     }
     if (items.length === 0) {
+      trackEvent('import_youtube', { success: false, stage: 'resolve', failed_count: 0, imported_count: 0 });
       set({ scanning: false, scanProgress: null });
       throw new Error('No videos found for that link');
     }
@@ -524,6 +550,14 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     }
 
     if (newTracks.length === 0 && failed > 0) {
+      trackEvent('import_youtube', {
+        success: false,
+        stage: 'download',
+        requested_count: items.length,
+        imported_count: 0,
+        skipped_count: skipped,
+        failed_count: failed,
+      });
       throw new Error(
         items.length === 1
           ? 'Download failed — the yt-dlp server could not fetch that video'
@@ -531,6 +565,14 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       );
     }
 
+    trackEvent('import_youtube', {
+      success: true,
+      requested_count: items.length,
+      imported_count: newTracks.length,
+      skipped_count: skipped,
+      failed_count: failed,
+      total_tracks: get().tracks.length,
+    });
     return { imported: newTracks.length, skipped, failed, trackIds: newTracks.map((t) => t.id) };
   },
 
@@ -544,6 +586,15 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     if (get().byId[trackId]) {
       const label = `${item.title} — already in library`;
       onProgress?.(1, 1, label);
+      trackEvent('import_provider_track', {
+        provider: item.provider,
+        success: true,
+        skipped: true,
+        imported_count: 0,
+        failed_count: 0,
+        title: item.title,
+        artist: item.artist,
+      });
       return { imported: 0, skipped: 1, failed: 0, trackIds: [] };
     }
 
@@ -617,9 +668,29 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     }
 
     if (newTracks.length === 0 && failed > 0) {
+      trackEvent('import_provider_track', {
+        provider: item.provider,
+        success: false,
+        skipped: false,
+        imported_count: 0,
+        failed_count: failed,
+        title: item.title,
+        artist: item.artist,
+      });
       throw new Error(`Download failed — ${item.title} could not be fetched`);
     }
 
+    trackEvent('import_provider_track', {
+      provider: item.provider,
+      success: true,
+      skipped: false,
+      imported_count: newTracks.length,
+      failed_count: failed,
+      title: item.title,
+      artist: item.artist,
+      duration_seconds: Math.round(item.duration || 0),
+      total_tracks: get().tracks.length,
+    });
     return { imported: newTracks.length, skipped: 0, failed, trackIds: newTracks.map((t) => t.id) };
   },
 
@@ -650,9 +721,11 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const artists = buildArtists(tracks, albums);
     await db.saveTracks(tracks);
     set({ tracks, byId, albums, artists });
+    trackEvent('track_meta_updated', { track_id: trackId, fields: Object.keys(patch).sort(), total_tracks: tracks.length });
   },
 
   toggleFavourite: async (trackId) => {
+    const before = get().byId[trackId];
     const tracks = get().tracks.map((t) =>
       t.id === trackId ? { ...t, favouritedAt: t.favouritedAt ? undefined : Date.now() } : t
     );
@@ -660,12 +733,14 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     for (const t of tracks) byId[t.id] = t;
     await db.saveTracks(tracks);
     set({ tracks, byId });
+    if (before) trackEvent('track_favourite_toggled', { ...trackInfo(before), favourited: !before.favouritedAt });
   },
 
   removeFromMostListened: async (trackId) => {
     const topExcluded = { ...get().topExcluded, [trackId]: true as const };
     await db.saveTopExcluded(topExcluded);
     set({ topExcluded });
+    trackEvent('top_listened_hidden', { ...trackInfo(get().byId[trackId] ?? { id: trackId }) });
   },
 
   createPlaylist: (name) => {
@@ -673,17 +748,21 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const playlists = [...get().playlists, { id, name, createdAt: Date.now(), trackIds: [] as string[] }];
     set({ playlists });
     void db.savePlaylists(playlists);
+    trackEvent('playlist_created', { playlist_id: id, name, total_playlists: playlists.length });
     return id;
   },
   deletePlaylist: (id) => {
+    const target = get().playlists.find((p) => p.id === id);
     const playlists = get().playlists.filter((p) => p.id !== id);
     set({ playlists });
     void db.savePlaylists(playlists);
+    trackEvent('playlist_deleted', { playlist_id: id, name: target?.name, track_count: target?.trackIds.length ?? 0 });
   },
   renamePlaylist: (id, name) => {
     const playlists = get().playlists.map((p) => (p.id === id ? { ...p, name } : p));
     set({ playlists });
     void db.savePlaylists(playlists);
+    trackEvent('playlist_renamed', { playlist_id: id, name });
   },
   renameAlbum: (oldAlbum, newAlbum) => {
     const trimmed = newAlbum.trim();
@@ -697,6 +776,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const artists = buildArtists(tracks, albums);
     void db.saveTracks(tracks);
     set({ tracks, byId, albums, artists });
+    trackEvent('album_renamed', { track_count: tracks.filter((t) => t.album === trimmed).length });
   },
   reorderPlaylist: (playlistId, fromIndex, toIndex) => {
     const playlists = get().playlists.map((p) => {
@@ -708,6 +788,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     });
     set({ playlists });
     void db.savePlaylists(playlists);
+    trackEvent('playlist_reordered', { playlist_id: playlistId, from_index: fromIndex, to_index: toIndex, method: 'drag' });
   },
   sortPlaylistByDate: (playlistId) => {
     const tracks = get().tracks;
@@ -722,6 +803,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     });
     set({ playlists });
     void db.savePlaylists(playlists);
+    trackEvent('playlist_reordered', { playlist_id: playlistId, method: 'sort_date' });
   },
   reorderAlbum: (albumName, fromIndex, toIndex) => {
     const tracks = get().tracks.map((t) => t);
@@ -736,6 +818,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const artists = buildArtists(tracks, albums);
     void db.saveTracks(tracks);
     set({ tracks, byId, albums, artists });
+    trackEvent('album_reordered', { album: albumName, from_index: fromIndex, to_index: toIndex, method: 'drag' });
   },
   sortAlbumByDate: (albumName) => {
     const tracks = get().tracks.map((t) => t);
@@ -749,21 +832,29 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const artists = buildArtists(tracks, albums);
     void db.saveTracks(tracks);
     set({ tracks, byId, albums, artists });
+    trackEvent('album_reordered', { album: albumName, method: 'sort_date' });
   },
   addToPlaylist: (playlistId, trackIds) => {
-    const playlists = get().playlists.map((p) =>
-      p.id === playlistId ? { ...p, trackIds: [...p.trackIds, ...trackIds.filter((id) => !p.trackIds.includes(id))] } : p
-    );
+    let addedCount = 0;
+    const playlists = get().playlists.map((p) => {
+      if (p.id !== playlistId) return p;
+      const fresh = trackIds.filter((id) => !p.trackIds.includes(id));
+      addedCount = fresh.length;
+      return { ...p, trackIds: [...p.trackIds, ...fresh] };
+    });
     set({ playlists });
     void db.savePlaylists(playlists);
+    if (addedCount > 0) trackEvent('playlist_tracks_added', { playlist_id: playlistId, added_count: addedCount });
   },
   removeFromPlaylist: (playlistId, trackId) => {
     const playlists = get().playlists.map((p) => (p.id === playlistId ? { ...p, trackIds: p.trackIds.filter((t) => t !== trackId) } : p));
     set({ playlists });
     void db.savePlaylists(playlists);
+    trackEvent('playlist_track_removed', { playlist_id: playlistId, track_id: trackId });
   },
 
   removeTrackFromLibrary: async (trackId) => {
+    const removed = get().byId[trackId];
     const merged = get().tracks.filter((t) => t.id !== trackId);
     const byId: Record<string, Track> = {};
     for (const t of merged) byId[t.id] = t;
@@ -775,6 +866,10 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     handleCache.delete(trackId);
     set({ tracks: merged, byId, albums, artists });
     if (merged.length === 0) set({ status: 'empty' });
+    trackEvent('library_track_removed', {
+      ...(removed ? trackInfo(removed) : { track_id: trackId }),
+      total_tracks: merged.length,
+    });
   },
 
   resolveFile: async (trackId) => {
@@ -807,16 +902,27 @@ export const useLibrary = create<LibraryState>((set, get) => ({
 
   addTracks: async (newTracks) => {
     await finalizeImport(set, get, newTracks);
+    if (newTracks.length > 0) {
+      trackEvent('tracks_added', { added_count: newTracks.length, total_tracks: get().tracks.length });
+    }
   },
 
   queueYouTubeImport: async (item) => {
     const queue = await addToQueue(item);
     set({ downloadQueue: queue });
+    trackEvent('download_queued', {
+      provider: item.provider ?? 'ytdlp',
+      title: item.title,
+      artist: item.artist,
+      queue_length: queue.length,
+    });
   },
 
   removeFromDownloadQueue: async (id) => {
+    const target = get().downloadQueue.find((q) => q.id === id);
     const queue = await removeFromQueue(id);
     set({ downloadQueue: queue });
+    trackEvent('download_queue_removed', { provider: target?.provider ?? 'ytdlp', id });
   },
 
   processDownloadQueue: async () => {
@@ -888,13 +994,27 @@ export const useLibrary = create<LibraryState>((set, get) => ({
 
         await finalizeImport(set, get, [track]);
         await updateQueueItem(item.id, { status: 'done' });
+        trackEvent('download_queue_item', {
+          provider,
+          success: true,
+          ...trackInfo(track),
+          total_tracks: get().tracks.length,
+        });
       } catch (err) {
         await updateQueueItem(item.id, { status: 'failed', error: String(err) });
+        trackEvent('download_queue_item', {
+          provider: item.provider ?? 'ytdlp',
+          success: false,
+          title: item.title,
+          artist: item.artist,
+          error_type: String(err).slice(0, 120),
+        });
       }
       set({ downloadQueue: await loadQueue() });
     }
 
     set({ queueProcessing: false });
+    trackEvent('download_queue_processed', { queue_length: queue.length, total_tracks: get().tracks.length });
   },
 }));
 

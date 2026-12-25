@@ -1,5 +1,6 @@
 import LZString from 'lz-string';
 import type { Track } from '../types';
+import { track as trackEvent } from './analytics';
 
 export type ShareType = 'track' | 'playlist' | 'album' | 'artist' | 'mix';
 
@@ -118,6 +119,17 @@ function isBase64Share(text: string): boolean {
 
 async function shareAsText(payload: SharePayload): Promise<void> {
   const encoded = encodeSharePayload(payload);
+  try {
+    trackEvent('share_created', {
+      share_type: payload.type,
+      track_count: payload.tracks.length,
+      with_audio: payload.tracks.some((t) => Boolean(t.audioData)),
+      with_youtube: payload.tracks.some((t) => Boolean(t.youtubeId)),
+      encoded_length: encoded.length,
+    });
+  } catch {
+    /* analytics must never break sharing */
+  }
 
   try {
     if (navigator.share) {

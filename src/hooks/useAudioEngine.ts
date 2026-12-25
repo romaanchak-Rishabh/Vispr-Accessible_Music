@@ -3,6 +3,7 @@ import { usePlayer } from '../store/player';
 import { useLibrary } from '../store/library';
 import type { Track } from '../types';
 import { getPlaybackWindow, type PlaybackMode } from '../lib/audioAnalysis';
+import { resolvePlaySource, track as trackEvent, trackInfo } from '../lib/analytics';
 
 const FADE_MS = 2000;
 
@@ -72,9 +73,25 @@ export function useAudioEngine(): void {
 
     // listen-time tracking
     let lastListenTrackId: string | null = null;
+    let lastListenTrack: Track | null = null;
     let lastListenTime = 0;
     let listenAccumulator = 0;
+    let progressAccumulator = 0;
     const FLUSH_INTERVAL_MS = 5000;
+
+    const emitComplete = (track: Track, positionSec: number, trigger: 'ended' | 'crossfade'): void => {
+      const dur = track.duration && track.duration > 0 ? track.duration : positionSec;
+      const st = usePlayer.getState();
+      trackEvent('track_complete', {
+        ...trackInfo(track),
+        trigger,
+        position_seconds: Math.round(positionSec),
+        duration_seconds: Math.round(dur),
+        percent_played: 100,
+        context_name: st.contextName ?? undefined,
+        context_type: resolvePlaySource(undefined, st.contextName),
+      });
+    };
 
     const flushListenTime = (): void => {
       if (listenAccumulator > 0 && lastListenTrackId) {
@@ -91,6 +108,18 @@ export function useAudioEngine(): void {
             listenedSeconds: (updated[idx].listenedSeconds ?? 0) + secs
           };
           usePlayer.setState({ recentlyPlayed: updated });
+        }
+        progressAccumulator += secs;
+        if (progressAccumulator >= 30 && lastListenTrack) {
+          trackEvent('listen_progress', {
+            ...trackInfo(lastListenTrack),
+            listened_seconds: progressAccumulator,
+            position_seconds: Math.round(lastListenTime),
+            duration_seconds: Math.round(usePlayer.getState().duration || lastListenTrack.duration || 0),
+            context_name: st.contextName ?? undefined,
+            context_type: resolvePlaySource(undefined, st.contextName),
+          });
+          progressAccumulator = 0;
         }
         listenAccumulator = 0;
       }
@@ -212,6 +241,9 @@ export function useAudioEngine(): void {
       if (endHandledFor === currentId) return false;
       endHandledFor = currentId;
       a.pause();
+      flushListenTime();
+      const finished = st.queue[st.index];
+      if (finished) emitComplete(finished, durationFor(a), 'ended');
       st.next(true);
       return true;
     };
@@ -230,9 +262,12 @@ export function useAudioEngine(): void {
 
       if (justAdvanced) {
         justAdvanced = false;
-        lastListenTrackId = st.queue[st.index]?.id ?? null;
+        const nowTrack = st.queue[st.index] ?? null;
+        lastListenTrackId = nowTrack?.id ?? null;
+        lastListenTrack = nowTrack;
         lastListenTime = a.currentTime;
         listenAccumulator = 0;
+        progressAccumulator = 0;
         return;
       }
 
@@ -242,7 +277,10 @@ export function useAudioEngine(): void {
         if (lastListenTrackId !== currentTrackId) {
           flushListenTime();
           lastListenTrackId = currentTrackId;
+          lastListenTrack = st.queue[st.index] ?? null;
           lastListenTime = a.currentTime;
+          listenAccumulator = 0;
+          progressAccumulator = 0;
         } else if (a.currentTime > lastListenTime && a.currentTime - lastListenTime < 3) {
           listenAccumulator += a.currentTime - lastListenTime;
         }
@@ -373,6 +411,8 @@ export function useAudioEngine(): void {
         }
         // swap roles
         const oldEl = els[cur];
+        flushListenTime();
+        const finished = usePlayer.getState().queue[usePlayer.getState().index];
         oldEl.pause();
         loadedFor[cur] = null;
         revokeSlot(cur);
@@ -383,6 +423,7 @@ export function useAudioEngine(): void {
         fading = false;
         fadeTargetId = null;
         justAdvanced = true;
+        if (finished) emitComplete(finished, Math.min(oldEl.currentTime || FADE_MS / 1000, durationFor(oldEl, finished)), 'crossfade');
         usePlayer.getState().next(true);
       };
       fadeRaf = requestAnimationFrame(step);

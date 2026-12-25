@@ -4,6 +4,11 @@ import App from './App';
 import './index.css';
 import './v2.css';
 import { registerSW } from 'virtual:pwa-register';
+import { initAnalytics, trackPageView } from './lib/analytics';
+import { useUI } from './store/ui';
+
+initAnalytics();
+trackPageView(useUI.getState().tab, { page_type: 'tab', navigation: 'initial' });
 
 if (import.meta.env.DEV) {
   if ('serviceWorker' in navigator) {

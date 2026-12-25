@@ -1,5 +1,6 @@
 import { useSettings } from '../store/settings';
 import { useUI } from '../store/ui';
+import { track as trackEvent } from './analytics';
 
 const RAW_URL = 'https://raw.githubusercontent.com/romaanchak-Rishabh/Vispr-Accessible_Music/main/tunnel.txt';
 const POLL_MS = 10_000;
@@ -69,6 +70,12 @@ export async function syncTunnelUrl(): Promise<void> {
     if (cur === latest) return;
 
     setYtdlpServer(latest);
+    trackEvent('tunnel_url_switched', {
+      previous_host: curHost ?? undefined,
+      new_host: hostOf(latest) ?? undefined,
+      had_previous: Boolean(cur),
+      reason: cur && isManaged ? 'previous_unreachable' : cur ? 'initial_or_custom' : 'first_sync',
+    });
     useUI.getState().showToast('Backend tunnel updated');
   } catch {
     /* offline / not published yet — retry on next tick */

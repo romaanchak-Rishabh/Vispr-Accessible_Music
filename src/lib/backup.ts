@@ -1,5 +1,6 @@
 import type { Track, Playlist } from '../types';
 import * as db from './db';
+import { track as trackEvent } from './analytics';
 
 export interface BackupData {
   version: 1;
@@ -96,6 +97,14 @@ export async function exportLibrary(): Promise<Blob> {
     settings,
   };
 
+  trackEvent('backup_exported', {
+    track_count: backupTracks.length,
+    playlist_count: playlists.length,
+    youtube_tracks: backupTracks.filter((t) => t.sourceType === 'youtube').length,
+    favourited_tracks: backupTracks.filter((t) => Boolean(t.favouritedAt)).length,
+    track_plays: Object.values(playCounts).reduce((n, v) => n + (Number(v) || 0), 0),
+  });
+
   return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
 }
 
@@ -117,11 +126,18 @@ export async function importLibrary(
   try {
     data = JSON.parse(text);
   } catch {
+    trackEvent('backup_import_failed', { stage: 'parse', file_size: file.size });
     throw new Error('Invalid backup file');
   }
 
-  if (data.version !== 1) throw new Error('Unsupported backup version');
-  if (!data.tracks || !Array.isArray(data.tracks)) throw new Error('Invalid backup format');
+  if (data.version !== 1) {
+    trackEvent('backup_import_failed', { stage: 'version', version: String(data.version ?? 'missing') });
+    throw new Error('Unsupported backup version');
+  }
+  if (!data.tracks || !Array.isArray(data.tracks)) {
+    trackEvent('backup_import_failed', { stage: 'format' });
+    throw new Error('Invalid backup format');
+  }
 
   onProgress?.({ phase: 'reading', done: 0, total: data.tracks.length, label: 'Reading backup...' });
 
@@ -135,6 +151,7 @@ export async function importLibrary(
   const hasServer = ytDlpServer.trim().length > 0;
 
   if (hasYouTube && !hasServer) {
+    trackEvent('backup_import_failed', { stage: 'no_server', youtube_requested: youtubeTracks.length });
     throw new Error('Configure yt-dlp server URL in Import settings before restoring YouTube tracks');
   }
 
@@ -283,5 +300,15 @@ export async function importLibrary(
     } catch { /* ignore */ }
   }
 
-  return { imported, skipped, failed, localOnly: localTracks.length - localSkipped };
+  const result = { imported, skipped, failed, localOnly: localTracks.length - localSkipped };
+  trackEvent('backup_imported', {
+    ...result,
+    total_requested: data.tracks.length,
+    youtube_requested: youtubeTracks.length,
+    local_requested: localTracks.length,
+    has_server: hasServer,
+    playlist_count: data.playlists?.length ?? 0,
+    success: failed === 0,
+  });
+  return result;
 }

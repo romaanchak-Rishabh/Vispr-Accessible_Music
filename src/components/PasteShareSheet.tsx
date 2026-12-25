@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
 import { tryParseShareText, type SharePayload } from '../lib/share';
+import { track as trackEvent } from '../lib/analytics';
 
 interface PasteShareSheetProps {
   onParse: (payload: SharePayload) => void;
@@ -14,8 +15,14 @@ export function PasteShareSheet({ onParse, onClose }: PasteShareSheetProps): JSX
   const handleImport = () => {
     const payload = tryParseShareText(text);
     if (payload) {
+      trackEvent('paste_share_parsed', {
+        share_type: payload.type,
+        track_count: payload.tracks.length,
+        with_audio: payload.tracks.some((t) => Boolean(t.audioData)),
+      });
       onParse(payload);
     } else {
+      trackEvent('paste_share_parse_failed', { text_length: text.trim().length });
       setError('Not a valid Vispr share. Make sure you copied the full text.');
     }
   };

@@ -46,10 +46,11 @@ def _env_csv(name: str) -> list[str]:
 def allowed_origins() -> set[str]:
     configured = set(_env_csv("ALLOWED_ORIGINS"))
     # Vercel preview/prod URLs can be supplied explicitly via env.
-    # Also allow same-app vercel URL if present.
-    vercel_url = os.environ.get("VERCEL_URL", "").strip()
-    if vercel_url:
-        configured.add(f"https://{vercel_url}")
+    # Also allow same-app Vercel URLs/aliases when present.
+    for name in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+        host = os.environ.get(name, "").strip()
+        if host:
+            configured.add(f"https://{host}")
     return DEFAULT_ALLOWED_ORIGINS | configured
 
 

@@ -22,6 +22,7 @@ import { searchProvider, providerLabel, type ProviderResult } from '../lib/provi
 import { ImportConfirmSheet, type ImportOverrides } from './ImportConfirmSheet';
 import { PostImportSheet } from './PostImportSheet';
 import { CuratedPlaylistsSection } from './CuratedPlaylists';
+import { track as trackEvent } from '../lib/analytics';
 
 async function isServerReachable(server: string): Promise<boolean> {
   const base = server?.trim().replace(/\/+$/, '') || '';
@@ -289,7 +290,7 @@ function LibraryView({ section }: { section?: 'playlists' | 'artists' | 'albums'
           </div>
           <div className="group">
             {tracks.map((t) => (
-              <TrackRow key={t.id} track={t} contextTracks={tracks} />
+              <TrackRow key={t.id} track={t} contextTracks={tracks} contextName="Library" />
             ))}
           </div>
         </>
@@ -325,7 +326,7 @@ function LibraryView({ section }: { section?: 'playlists' | 'artists' | 'albums'
               .sort((a, b) => b.addedAt - a.addedAt)
               .slice(0, 50)
               .map((t, _, arr) => (
-                <TrackRow key={t.id} track={t} contextTracks={arr} />
+                <TrackRow key={t.id} track={t} contextTracks={arr} contextName="Recently Added" />
               ))}
           </div>
         </>
@@ -756,7 +757,7 @@ function BrowseView(): JSX.Element {
           </h2>
           <div className="group">
             {filteredSongs.map((t) => (
-              <TrackRow key={t.id} track={t} showArtwork={false} contextTracks={filteredSongs} />
+              <TrackRow key={t.id} track={t} showArtwork={false} contextTracks={filteredSongs} contextName="Browse" />
             ))}
           </div>
         </>
@@ -845,25 +846,54 @@ function SearchView(): JSX.Element {
   }, [query, tracks, filterGenre, filterYear, sortBy]);
 
   // Debounced source search (yt-dlp / Audius / JioSaavn)
+  const localResultsRef = useRef(results.length);
+  localResultsRef.current = results.length;
+  const artistResultsRef = useRef(artistResults.length);
+  artistResultsRef.current = artistResults.length;
+  const searchFlagsRef = useRef({ hasFilters: false });
+  searchFlagsRef.current = { hasFilters: Boolean(filterGenre || filterYear || sortBy !== 'relevance') };
+  const searchTelemetry = (q: string, sourceResults: number, sourceSuccess: boolean): void => {
+    trackEvent('search_performed', {
+      query: q.slice(0, 120),
+      query_length: q.length,
+      provider,
+      local_results: localResultsRef.current,
+      artist_results: artistResultsRef.current,
+      source_results: sourceResults,
+      source_success: sourceSuccess,
+      has_filters: searchFlagsRef.current.hasFilters,
+    });
+  };
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const q = query.trim();
     if (!q || q.length < 2) {
       setYtResults([]);
+      if (q) {
+        // One-character queries only search the local library; still count them.
+        const handle = setTimeout(() => searchTelemetry(q, 0, true), 900);
+        return () => clearTimeout(handle);
+      }
       return;
     }
+    let active = true;
     debounceRef.current = setTimeout(async () => {
       setYtLoading(true);
       try {
         const res = await searchProvider(provider, q, 8, ytdlpServer, ytdlpToken);
+        if (!active) return;
         setYtResults(res);
+        searchTelemetry(q, res.length, true);
       } catch {
+        if (!active) return;
         setYtResults([]);
+        searchTelemetry(q, 0, false);
       } finally {
-        setYtLoading(false);
+        if (active) setYtLoading(false);
       }
     }, 600);
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
+    return () => { active = false; if (debounceRef.current) clearTimeout(debounceRef.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, provider, ytdlpServer, ytdlpToken]);
 
   // Auto-process download queue when server comes online
@@ -888,6 +918,13 @@ function SearchView(): JSX.Element {
   }, [ytdlpServer, downloadQueue, queueProcessing, processQueue]);
 
   const handleImportYt = async (item: ProviderResult): Promise<void> => {
+    trackEvent('search_result_selected', {
+      provider: item.provider,
+      result_id: item.id,
+      title: item.title,
+      artist: item.artist,
+      duration_seconds: item.duration ? Math.round(item.duration) : undefined,
+    });
     setPendingYtItem(item);
   };
 
@@ -1053,7 +1090,7 @@ function SearchView(): JSX.Element {
               <h2 className="section-header">Your Library</h2>
               <div className="group">
                 {results.slice(0, 60).map((t) => (
-                  <TrackRow key={t.id} track={t} contextTracks={results.slice(0, 60)} />
+                  <TrackRow key={t.id} track={t} contextTracks={results.slice(0, 60)} contextName="Search" />
                 ))}
               </div>
             </>
@@ -1202,7 +1239,7 @@ function DetailHeader({
 
 const ROW_H = 56;
 
-function DragRow({ track, index, totalCount, showIndex, onMove, trailing, contextTracks }: {
+function DragRow({ track, index, totalCount, showIndex, onMove, trailing, contextTracks, contextName }: {
   track: Track;
   index: number;
   totalCount: number;
@@ -1210,6 +1247,7 @@ function DragRow({ track, index, totalCount, showIndex, onMove, trailing, contex
   onMove: (from: number, to: number) => void;
   trailing?: React.ReactNode;
   contextTracks?: Track[];
+  contextName?: string;
 }): JSX.Element {
   const dragRef = useRef<{ startY: number } | null>(null);
   const [dragOffset, setDragOffset] = useState(0);
@@ -1256,7 +1294,7 @@ function DragRow({ track, index, totalCount, showIndex, onMove, trailing, contex
       >
         ≡
       </span>
-      <TrackRow track={track} showIndex={showIndex ? index + 1 : undefined} showArtwork={!showIndex} contextTracks={contextTracks} />
+      <TrackRow track={track} showIndex={showIndex ? index + 1 : undefined} showArtwork={!showIndex} contextTracks={contextTracks} contextName={contextName} />
       {trailing}
     </div>
   );
@@ -1415,6 +1453,7 @@ function AlbumDetailView({ albumKey }: { albumKey: string }): JSX.Element | null
             totalCount={tracks.length}
             showIndex
             contextTracks={tracks}
+            contextName={album.title}
             onMove={(from, to) => {
               const newTracks = [...tracks];
               const [moved] = newTracks.splice(from, 1);
@@ -1513,6 +1552,7 @@ function ArtistDetailView({ name }: { name: string }): JSX.Element | null {
             totalCount={tracks.length}
             showIndex
             contextTracks={tracks}
+            contextName={artist.name}
             onMove={(from, to) => {
               const newTracks = [...tracks];
               const [moved] = newTracks.splice(from, 1);
@@ -1582,7 +1622,7 @@ function PlaylistDetailView({ playlistId }: { playlistId: string }): JSX.Element
           <div className="group">
             {list.map((t) => (
               <div key={t.id} className="rowwrap">
-                <TrackRow track={t} contextTracks={list} />
+                <TrackRow track={t} contextTracks={list} contextName={title} />
                 {isAutoPlaylist(playlistId) && (
                   <button
                     className="icon-btn"
@@ -1699,6 +1739,7 @@ function PlaylistDetailView({ playlistId }: { playlistId: string }): JSX.Element
                 index={i}
                 totalCount={plTracks.length}
                 contextTracks={plTracks}
+                contextName={playlist.name}
                 onMove={(from, to) => reorderPlaylist(playlist.id, from, to)}
                 trailing={
                   <button
@@ -1760,7 +1801,7 @@ function MixDetailView({ mix }: { mix: { id: string; title: string; subtitle: st
       </DetailHeader>
       <div className="group">
         {mix.tracks.map((t) => (
-          <TrackRow key={t.id} track={t} contextTracks={mix.tracks} />
+          <TrackRow key={t.id} track={t} contextTracks={mix.tracks} contextName={mix.title} />
         ))}
       </div>
     </div>
