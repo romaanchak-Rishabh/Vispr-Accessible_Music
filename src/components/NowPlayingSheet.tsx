@@ -94,7 +94,7 @@ export function NowPlayingSheet(): JSX.Element | null {
           <div className="np-v2-empty-card">
             <QueueIcon size={38} />
             <h2>Nothing in the queue</h2>
-            <p>Pick a song from your library, or let AI DJ build a set from music you already own.</p>
+            <p>Pick a song from your library, or let DJ build a set from music you already own.</p>
             <div className="np-v2-empty-actions">
               <button
                 className="ds-btn ds-btn-primary"
@@ -103,7 +103,7 @@ export function NowPlayingSheet(): JSX.Element | null {
                   openDj();
                 }}
               >
-                <SparklesIcon size={17} /> Open AI DJ
+                <SparklesIcon size={17} /> Open DJ
               </button>
               <button className="ds-btn ds-btn-glass" onClick={closeNowPlaying}>
                 Back to library
@@ -326,9 +326,9 @@ export function NowPlayingSheet(): JSX.Element | null {
                     closeNowPlaying();
                     openDj();
                   }}
-                  aria-label="Open AI DJ"
+                  aria-label="Open DJ"
                 >
-                  <SparklesIcon size={16} /> AI DJ
+                  <SparklesIcon size={16} /> DJ
                 </button>
               </div>
               <div className="np-v2-volume">

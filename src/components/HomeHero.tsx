@@ -24,7 +24,7 @@ function getGreeting(): string {
 }
 
 /**
- * Primary home action area: one obvious "Play now" path and one obvious AI DJ
+ * Primary home action area: one obvious "Play now" path and one obvious DJ
  * entry, built from local heuristic picks so it renders immediately.
  */
 export function HomeHero(): JSX.Element {
@@ -138,23 +138,23 @@ export function HomeHero(): JSX.Element {
           type="button"
           className="home-dj-card"
           onClick={openDj}
-          aria-label="Open AI DJ to build a set from your library"
+          aria-label="Open DJ to build a set from your library"
         >
           <span className="home-dj-orb" aria-hidden="true">
             <SparklesIcon size={20} />
           </span>
           <span className="home-dj-copy">
-            <span className="home-kicker">AI DJ</span>
+            <span className="home-kicker">DJ</span>
             <strong>Build a set for the moment</strong>
           </span>
           <span className="home-dj-cta">
-            Open AI DJ
+            Open DJ
           </span>
         </button>
       </div>
 
       <p className="home-footnote">
-        Picks come from your library. AI DJ uses your tags and listening history — not the audio.
+        Picks come from your library. DJ uses your tags and listening history — not the audio.
       </p>
     </section>
   );

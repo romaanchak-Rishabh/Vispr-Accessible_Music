@@ -17,6 +17,7 @@ import { getTrackProfile } from '../lib/classifier';
 import { Artwork } from './Artwork';
 import { formatArtist } from '../types';
 import { ledgerRecordPlay, track as trackEvent, trackInfo } from '../lib/analytics';
+import { DEMO_TRACK_COUNT, seedDemoLibrary } from '../lib/demoLibrary';
 import { ChevronLeftIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SpinnerIcon, MusicNoteIcon, TrashIcon, LockIcon, SearchIcon, CloseIcon, ShuffleIcon } from './Icons';
 
 function categoryFor(id: string) {
@@ -81,6 +82,7 @@ export function DjMode(): JSX.Element | null {
   const [catalogSongs, setCatalogSongs] = useState<CuratedCatalogTrack[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [selectedSetIds, setSelectedSetIds] = useState<string[]>([]);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [extraTrackIds, setExtraTrackIds] = useState<string[]>([]);
   const [libQuery, setLibQuery] = useState('');
   const [catalogSet, setCatalogSet] = useState<CuratedCatalogTrack[]>([]);
@@ -235,7 +237,7 @@ export function DjMode(): JSX.Element | null {
 
   // Record curated (YouTube) DJ track plays once per track start, feeding both
   // PostHog and the local daily listening ledger (the main player records the
-  // generated local-library AI DJ sets itself).
+  // generated local-library DJ sets itself).
   useEffect(() => {
     if (!djOpen || step !== 'set' || !catalogActuallyPlaying) return;
     const t = catalogSet[catalogIndex];
@@ -254,7 +256,7 @@ export function DjMode(): JSX.Element | null {
       language: t.language || undefined,
       tags: t.tags,
     };
-    const contextName = `AI DJ · ${activeCatalogSet?.label ?? cat.label}`;
+    const contextName = `DJ · ${activeCatalogSet?.label ?? cat.label}`;
     ledgerRecordPlay(info, 'dj_curated');
     trackEvent('track_play', {
       ...trackInfo(info),
@@ -512,10 +514,10 @@ export function DjMode(): JSX.Element | null {
         usePlayer.getState().playTracks(
           shuffleTracks(tracks, (arr) => arr.map((t) => t.id).join('|') === prevIds),
           0,
-          `AI DJ · ${session.label}`,
+          `DJ · ${session.label}`,
           'dj'
         );
-        showToast('AI DJ set started playing');
+        showToast('DJ set started playing');
       }
     }
   };
@@ -568,31 +570,31 @@ export function DjMode(): JSX.Element | null {
   const activeHookRange = activeTrack ? hookFor(activeTrack) : null;
   const activeUsesHook = Boolean(activeTrack && playHookOnly && !activeTrack.playFull);
   return (
-    <div className="dj-overlay dj-overlay-v2" role="dialog" aria-modal="true" aria-label="AI DJ" style={{ ['--dj-vibe' as any]: (category as any).solid || '#C8FF00E6', ['--dj-fg' as any]: '#F5F2ED', ['--dj-muted' as any]: 'rgba(245,242,237,0.72)', ['--dj-surface' as any]: 'rgba(255,255,255,0.07)', ['--dj-surface-strong' as any]: 'rgba(255,255,255,0.14)', ['--dj-border' as any]: 'rgba(255,255,255,0.14)' }}>
+    <div className="dj-overlay dj-overlay-v2" role="dialog" aria-modal="true" aria-label="DJ" style={{ ['--dj-vibe' as any]: (category as any).solid || '#C8FF00E6', ['--dj-fg' as any]: '#F5F2ED', ['--dj-muted' as any]: 'rgba(245,242,237,0.72)', ['--dj-surface' as any]: 'rgba(255,255,255,0.07)', ['--dj-surface-strong' as any]: 'rgba(255,255,255,0.14)', ['--dj-border' as any]: 'rgba(255,255,255,0.14)' }}>
       <div className="dj-v2-bg" aria-hidden="true" />
       <AnimatePresence>
         {introPhase === 'vinyl' && (
-          <motion.div className="dj-vinyl-intro" aria-label="Starting AI DJ" role="status" initial={{ opacity: 1 }} exit={{ opacity: 0, scale: 1.04 }} transition={{ duration: 0.45, ease: 'easeOut' }}>
+          <motion.div className="dj-vinyl-intro" aria-label="Starting DJ" role="status" initial={{ opacity: 1 }} exit={{ opacity: 0, scale: 1.04 }} transition={{ duration: 0.45, ease: 'easeOut' }}>
             <motion.div className="dj-vinyl-disc" initial={{ scale: 0.2, rotate: -40, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} exit={{ scale: 1.4, opacity: 0 }} transition={{ type: 'spring', stiffness: 180, damping: 18 }}>
               <div className="dj-vinyl-grooves" />
               <div className="dj-vinyl-label"><SparklesIcon size={30} /></div>
               <div className="dj-vinyl-hole" />
             </motion.div>
-            <motion.p className="dj-vinyl-intro-text" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.15 }}>AI DJ</motion.p>
+            <motion.p className="dj-vinyl-intro-text" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.15 }}>DJ</motion.p>
             <motion.p className="dj-vinyl-intro-sub" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.25 }}>Mixing your set</motion.p>
           </motion.div>
         )}
       </AnimatePresence>
       <div className="dj-shell">
         <header className="dj-header">
-          <button className="dj-exit-btn" onClick={closeDj} aria-label="Exit AI DJ and return to your music">
+          <button className="dj-exit-btn" onClick={closeDj} aria-label="Exit DJ and return to your music">
             <ChevronLeftIcon size={22} />
-            <span>Exit AI DJ</span>
+            <span>Exit DJ</span>
           </button>
           <div className="dj-brand">
             <span className="dj-brand-mark" aria-hidden="true"><SparklesIcon size={18} /></span>
             <div>
-              <div className="dj-brand-title">AI DJ</div>
+              <div className="dj-brand-title">DJ</div>
               <div className="dj-brand-sub">Uses only music already in your library</div>
             </div>
           </div>
@@ -603,14 +605,31 @@ export function DjMode(): JSX.Element | null {
           {libraryEmpty ? (
             <div className="dj-empty-state">
               <div className="dj-empty-icon"><MusicNoteIcon size={38} /></div>
-              <h2>{status === 'loading' ? 'Loading your library.' : 'AI DJ needs music to work with'}</h2>
-              <p>{status === 'loading' ? 'Your local music library is still loading.' : 'Import songs or connect your music folder first. AI DJ only mixes tracks that are already in your library.'}</p>
-              <button className="ds-btn ds-btn-glass" onClick={closeDj}><ChevronLeftIcon size={18} /> Back to music</button>
+              <h2>{status === 'loading' ? 'Loading your library.' : 'DJ needs music to work with'}</h2>
+              <p>{status === 'loading' ? 'Your local music library is still loading.' : 'Import songs, connect your music folder, or load the demo library. DJ only mixes tracks that are already in your library.'}</p>
+              <div className="dj-empty-actions">
+                <button
+                  type="button"
+                  className="ds-btn ds-btn-primary"
+                  disabled={demoLoading || status === 'loading'}
+                  onClick={() => {
+                    if (demoLoading) return;
+                    setDemoLoading(true);
+                    void seedDemoLibrary()
+                      .then((res) => showToast(res.added > 0 ? 'Demo library loaded' : 'Demo library is already in your library'))
+                      .catch(() => showToast('Could not load the demo library'))
+                      .finally(() => setDemoLoading(false));
+                  }}
+                >
+                  {demoLoading ? <SpinnerIcon size={16} /> : <SparklesIcon size={16} />} {demoLoading ? 'Preparing demo tracks…' : `Load Demo Library (${DEMO_TRACK_COUNT} tracks)`}
+                </button>
+                <button className="ds-btn ds-btn-glass" onClick={closeDj}><ChevronLeftIcon size={18} /> Back to music</button>
+              </div>
             </div>
           ) : (
             <div className="dj-layout">
               <div style={{ gridColumn: '1 / -1' }}>
-                <div className="dj-steps" aria-label="AI DJ steps">
+                <div className="dj-steps" aria-label="DJ steps">
                   <button type="button" className={`dj-step-pill ${step === 'vibe' ? 'is-active' : 'is-done'}`} onClick={() => goToStep('vibe')}><span className="dj-step-num">1</span> Pick vibe</button>
                   <button type="button" className={`dj-step-pill ${step === 'refine' ? 'is-active' : step === 'set' ? 'is-done' : ''}`} onClick={() => goToStep('refine')}><span className="dj-step-num">2</span> Pick sets</button>
                   <button type="button" className={`dj-step-pill ${step === 'set' ? 'is-active' : ''}`} onClick={() => { if (session) goToStep('set'); else generateAndOpenSet(); }}><span className="dj-step-num">3</span> Your set</button>
@@ -1002,7 +1021,7 @@ export function DjMode(): JSX.Element | null {
                     {isGenerating ? (
                       <ol className="dj-track-list dj-skeleton-list">{Array.from({ length: 6 }).map((_, i) => <li key={i} className="dj-track-card dj-skeleton-card"><div className="dj-skel-index" /><div className="dj-skel-art" /><div className="dj-skel-lines"><div className="dj-skel-line" /><div className="dj-skel-line short" /></div></li>)}</ol>
                     ) : !session ? (
-                      <div className="dj-empty-state"><div className="dj-empty-icon"><SparklesIcon size={36} /></div><h2>Building your set.</h2><p>AI DJ is picking tracks from your library.</p></div>
+                      <div className="dj-empty-state"><div className="dj-empty-icon"><SparklesIcon size={36} /></div><h2>Building your set.</h2><p>DJ is picking tracks from your library.</p></div>
                     ) : session.trackIds.length === 0 ? (
                       <div className="dj-empty-state"><div className="dj-empty-icon"><MusicNoteIcon size={36} /></div><h2>No matching tracks found</h2><p>Try a broader vibe, clear the search seed, or import more music.</p><button type="button" className="ds-btn ds-btn-glass" onClick={regenerateWithSkeleton}>Try again</button></div>
                     ) : (
@@ -1010,7 +1029,7 @@ export function DjMode(): JSX.Element | null {
                         {session.trackIds.map((id, i) => (<DjTrackCard key={id} id={id} index={i} total={session.trackIds.length} reason={session.reasons[id] ?? 'Selected from your library'} locked={controls.lockedTrackIds.includes(id)} onKeep={() => keepTrack(id)} onRemove={() => removeTrack(id)} />))}
                       </ol>
                     )}
-                    <p className="dj-footnote">Why these songs: AI DJ uses your saved mood, genre, language, era, favourite and listening tags. It does not listen to audio or use external tracks.</p>
+                    <p className="dj-footnote">Why these songs: DJ uses your saved mood, genre, language, era, favourite and listening tags. It does not listen to audio or use external tracks.</p>
                   </>
                 )}
               </main>
@@ -1131,7 +1150,7 @@ function DjTrackCard({ id, index, total, reason, locked, onKeep, onRemove }: Car
   return (
     <li className={`dj-track-card ${isCurrent ? 'is-current' : ''}`} style={{ animationDelay: `${Math.min(index, 12) * 28}ms` }}>
       <div className="dj-track-index" aria-hidden="true">{isCurrent && isPlaying ? <span className="dj-eq"><i /><i /><i /></span> : String(index + 1).padStart(2, '0')}</div>
-      <button type="button" className="dj-track-main" onClick={() => { haptic('medium'); playTracks(useLibrary.getState().tracks.filter((t) => useDj.getState().session?.trackIds.includes(t.id)).sort((a, b) => (useDj.getState().session?.trackIds.indexOf(a.id) ?? 0) - (useDj.getState().session?.trackIds.indexOf(b.id) ?? 0)), index, `AI DJ - ${useDj.getState().session?.label ?? 'Set'}`); }} aria-label={`Play ${track.title} by ${formatArtist(track)} and continue the DJ set`}>
+      <button type="button" className="dj-track-main" onClick={() => { haptic('medium'); playTracks(useLibrary.getState().tracks.filter((t) => useDj.getState().session?.trackIds.includes(t.id)).sort((a, b) => (useDj.getState().session?.trackIds.indexOf(a.id) ?? 0) - (useDj.getState().session?.trackIds.indexOf(b.id) ?? 0)), index, `DJ - ${useDj.getState().session?.label ?? 'Set'}`); }} aria-label={`Play ${track.title} by ${formatArtist(track)} and continue the DJ set`}>
         <Artwork src={track.artwork} className="dj-track-art" placeholderSize={22} alt="" />
         <span className="dj-track-info">
           <span className="dj-track-title">{track.title}</span>

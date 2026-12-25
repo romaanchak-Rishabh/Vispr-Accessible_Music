@@ -11,7 +11,7 @@ import { formatClock } from './PlayerModeControl';
 
 /**
  * Floating mobile player. Clear transport targets, a separate Open Now Playing
- * tap area, immediate AI DJ access and a slim timeline with readable times.
+ * tap area, immediate DJ access and a slim timeline with readable times.
  */
 export function MiniPlayer(): JSX.Element | null {
   const track = usePlayer((s) => s.queue[s.index]);
@@ -71,8 +71,8 @@ export function MiniPlayer(): JSX.Element | null {
               type="button"
               className="mp-v2-btn mp-v2-dj"
               onClick={openDj}
-              aria-label="Open AI DJ"
-              title="AI DJ"
+              aria-label="Open DJ"
+              title="DJ"
             >
               <SparklesIcon size={18} />
             </button>

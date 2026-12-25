@@ -64,7 +64,7 @@ export function QueueSheet(): JSX.Element | null {
                 <QueueIcon size={30} />
               </span>
               <h3>Your queue is empty</h3>
-              <p>Pick a song from your library, or ask AI DJ to build a set from music you already own.</p>
+              <p>Pick a song from your library, or ask DJ to build a set from music you already own.</p>
               <div className="q-empty-actions">
                 <button
                   type="button"
@@ -74,7 +74,7 @@ export function QueueSheet(): JSX.Element | null {
                     openDj();
                   }}
                 >
-                  <SparklesIcon size={16} /> Open AI DJ
+                  <SparklesIcon size={16} /> Open DJ
                 </button>
                 <button type="button" className="ds-btn ds-btn-glass" onClick={toggleQueue}>
                   Back

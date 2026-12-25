@@ -359,7 +359,7 @@ export const useDj = create<DjState>()(
         if (!session) return false;
         const tracks = resolveTracks(session.trackIds);
         if (tracks.length === 0) return false;
-        usePlayer.getState().playTracks(tracks, 0, `AI DJ · ${session.label}`, 'dj');
+        usePlayer.getState().playTracks(tracks, 0, `DJ · ${session.label}`, 'dj');
         trackEvent('dj_session_started', {
           category_id: session.categoryId,
           set_label: session.label,

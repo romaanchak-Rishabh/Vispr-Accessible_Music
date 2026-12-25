@@ -598,6 +598,8 @@ export function resolvePlaySource(source?: string, contextName?: string | null):
   if (source) return source;
   const name = (contextName ?? '').trim().toLowerCase();
   if (!name) return 'track';
+  if (name.startsWith('dj')) return 'dj';
+  // Legacy context names from before the DJ copy dropped the "AI" prefix.
   if (name.startsWith('ai dj')) return 'dj';
   if (name.startsWith('made for you')) return 'mix';
   if (name.startsWith('for you')) return 'recommendation';

@@ -67,7 +67,7 @@ export function toggleDjCrossfade(): boolean {
   return next;
 }
 
-/** Persisted AI DJ playback preferences (crossfade defaults on). */
+/** Persisted DJ playback preferences (crossfade defaults on). */
 export function useDjPrefs(): DjPrefs {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

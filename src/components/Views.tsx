@@ -14,6 +14,7 @@ import type { Album, Track } from '../types';
 import { formatArtist } from '../types';
 import { getSmartRecommendations, getRecommendations, type Recommendation } from '../lib/recommender';
 import { getTrackProfile, type GenreTag } from '../lib/classifier';
+import { DEMO_TRACK_COUNT, seedDemoLibrary } from '../lib/demoLibrary';
 
 function useResponsiveCardWidth(): number {
   const [w, setW] = useState(() => Math.min(180, Math.max(140, (window.innerWidth - 48) / 2 - 8)));
@@ -204,6 +205,20 @@ export function EmptyLibrary(): JSX.Element {
   const [postImportIds, setPostImportIds] = useState<string[] | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pastedPayload, setPastedPayload] = useState<import('../lib/share').SharePayload | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  const loadDemoLibrary = async (): Promise<void> => {
+    if (demoLoading) return;
+    setDemoLoading(true);
+    try {
+      const result = await seedDemoLibrary();
+      useUI.getState().showToast(result.added > 0 ? 'Demo library loaded' : 'Demo library is already in your library');
+    } catch {
+      useUI.getState().showToast('Could not load the demo library');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const pickFilesAndTag = (): void => {
     const input = document.createElement('input');
@@ -259,6 +274,15 @@ export function EmptyLibrary(): JSX.Element {
         </button>
       )}
       <div className="empty-secondary-actions">
+        <button
+          className="ds-btn ds-btn-primary"
+          onClick={() => void loadDemoLibrary()}
+          disabled={demoLoading}
+          aria-label={`Load demo library of ${DEMO_TRACK_COUNT} generated tracks`}
+        >
+          {demoLoading ? <SpinnerIcon size={16} /> : <SparklesIcon size={16} />}
+          {demoLoading ? 'Preparing demo tracks…' : 'Load Demo Library'}
+        </button>
         <button className="ds-btn ds-btn-glass" onClick={pickFilesAndTag}>
           Choose Files Instead
         </button>
@@ -283,6 +307,10 @@ export function EmptyLibrary(): JSX.Element {
           Receive Share
         </button>
       </div>
+      <p className="empty-demo-note">
+        New here? Load the demo library — {DEMO_TRACK_COUNT} short original tracks, generated right in your browser.
+        Nothing is downloaded and it works offline.
+      </p>
       <div className="empty-import-block">
         <p className="empty-import-label">Or add from a link</p>
         <ImportBar compact />

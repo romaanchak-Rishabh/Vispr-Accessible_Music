@@ -1,5 +1,5 @@
 /* ============================================================
-   Vispr V2 - Design system, Player, AI DJ, Queue, Home
+   Vispr V2 - Design system, Player, DJ, Queue, Home
    Loaded after index.css. Uses the existing theme tokens and
    adds semantic aliases so new surfaces stay consistent in
    light, dark and every accent preset.
@@ -426,7 +426,7 @@
 /* ============================================================
    Dark immersive surfaces: local token override
    Keeps semantic components (badges, buttons, alerts) legible
-   over artwork / AI DJ regardless of the saved theme.
+   over artwork / DJ regardless of the saved theme.
    ============================================================ */
 .np-v2,
 .dj-overlay {
@@ -1989,7 +1989,7 @@
 }
 
 /* ============================================================
-   Sidebar AI DJ entry
+   Sidebar DJ entry
    ============================================================ */
 .sidebar-dj-btn {
   display: flex;
@@ -2050,7 +2050,7 @@
 }
 
 /* ============================================================
-   AI DJ full-screen experience
+   DJ full-screen experience
    ============================================================ */
 .dj-overlay {
   position: fixed;
@@ -4204,6 +4204,23 @@
   justify-content: center;
   gap: 8px;
   margin-top: 2px;
+}
+
+.empty-state-v2 p.empty-demo-note {
+  max-width: 46ch;
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--label-tertiary);
+  text-align: center;
+}
+
+.dj-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .empty-import-block {

@@ -26,7 +26,7 @@ import {
 
 /**
  * Desktop player bar. Keeps a familiar top transport while adopting the V2
- * design system, playback-mode cycle, AI DJ entry, queue and error states.
+ * design system, playback-mode cycle, DJ entry, queue and error states.
  */
 export function DesktopPlayerBar(): JSX.Element | null {
   const track = usePlayer((s) => s.queue[s.index]);
@@ -178,10 +178,10 @@ export function DesktopPlayerBar(): JSX.Element | null {
             type="button"
             className="ds-btn ds-btn-sm ds-btn-glass dp-v2-dj"
             onClick={openDj}
-            aria-label="Open AI DJ"
-            title="Build a set from your library with AI DJ"
+            aria-label="Open DJ"
+            title="Build a set from your library with DJ"
           >
-            <SparklesIcon size={15} /> AI DJ
+            <SparklesIcon size={15} /> DJ
           </button>
           <button
             type="button"
