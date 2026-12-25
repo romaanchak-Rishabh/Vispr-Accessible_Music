@@ -1,0 +1,52 @@
+{
+  "generatedAt": "2026-12-25T15:41:36.851Z",
+  "dataset": {
+    "name": "vispr-demo-library-retrieval-v1",
+    "trackCount": 8,
+    "queryCount": 40,
+    "notes": "Deterministic offline eval over the shipped 8-track demo library. Relevance labels are hand-authored query->track judgments."
+  },
+  "providers": {
+    "keyword_overlap": {
+      "recall10": 1,
+      "ndcg10": 0.9321,
+      "mrr": 0.9625,
+      "queries": 40
+    },
+    "heuristic_mood": {
+      "recall10": 1,
+      "ndcg10": 0.9591,
+      "mrr": 0.9875,
+      "queries": 40
+    },
+    "hash_embedding": {
+      "recall10": 1,
+      "ndcg10": 0.9443,
+      "mrr": 0.975,
+      "queries": 40
+    }
+  },
+  "comparison": [
+    {
+      "provider": "keyword_overlap",
+      "recall10": 1,
+      "ndcg10": 0.9321,
+      "mrr": 0.9625,
+      "queries": 40
+    },
+    {
+      "provider": "heuristic_mood",
+      "recall10": 1,
+      "ndcg10": 0.9591,
+      "mrr": 0.9875,
+      "queries": 40
+    },
+    {
+      "provider": "hash_embedding",
+      "recall10": 1,
+      "ndcg10": 0.9443,
+      "mrr": 0.975,
+      "queries": 40
+    }
+  ]
+}

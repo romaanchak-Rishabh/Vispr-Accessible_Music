@@ -1,0 +1,202 @@
+[
+  {
+    "id": "q01_party_hindi",
+    "query": "high energy hindi party song for dancing",
+    "relevant": { "demo-chandni-street-party": 3, "demo-neon-monsoon": 1 }
+  },
+  {
+    "id": "q02_calm_study",
+    "query": "calm instrumental music for studying and focus",
+    "relevant": { "demo-midnight-study-loop": 3, "demo-first-light": 2, "demo-slow-tide": 1 }
+  },
+  {
+    "id": "q03_sleep_ambient",
+    "query": "soft ambient music to sleep quietly at night",
+    "relevant": { "demo-first-light": 3, "demo-slow-tide": 2, "demo-midnight-study-loop": 1 }
+  },
+  {
+    "id": "q04_workout_pump",
+    "query": "aggressive workout gym pump up electronic track",
+    "relevant": { "demo-static-hearts": 3, "demo-chandni-street-party": 1 }
+  },
+  {
+    "id": "q05_sad_heartbreak",
+    "query": "sad heartbreak acoustic song for crying",
+    "relevant": { "demo-slow-tide": 3, "demo-first-light": 1 }
+  },
+  {
+    "id": "q06_romantic_drive",
+    "query": "romantic hindi bollywood song for a long drive",
+    "relevant": { "demo-neon-monsoon": 3, "demo-golden-hour-drive": 2, "demo-chandni-street-party": 1 }
+  },
+  {
+    "id": "q07_english_pop_happy",
+    "query": "happy english indie pop road trip",
+    "relevant": { "demo-golden-hour-drive": 3, "demo-paper-satellites": 2 }
+  },
+  {
+    "id": "q08_lofi_chill",
+    "query": "lofi chill beats to relax",
+    "relevant": { "demo-midnight-study-loop": 3, "demo-first-light": 2, "demo-slow-tide": 1 }
+  },
+  {
+    "id": "q09_punjabi_celebration",
+    "query": "punjabi bhangra celebration wedding dance",
+    "relevant": { "demo-chandni-street-party": 3, "demo-neon-monsoon": 1 }
+  },
+  {
+    "id": "q10_morning_fresh",
+    "query": "fresh peaceful morning acoustic optimism",
+    "relevant": { "demo-first-light": 3, "demo-paper-satellites": 1, "demo-slow-tide": 1 }
+  },
+  {
+    "id": "q11_electronic_night",
+    "query": "dark electronic synth club night energy",
+    "relevant": { "demo-static-hearts": 3, "demo-chandni-street-party": 1 }
+  },
+  {
+    "id": "q12_bollywood_duet",
+    "query": "bollywood hindi duet romantic rain",
+    "relevant": { "demo-neon-monsoon": 3, "demo-chandni-street-party": 1 }
+  },
+  {
+    "id": "q13_focus_no_lyrics",
+    "query": "instrumental focus music without vocals for coding",
+    "relevant": { "demo-midnight-study-loop": 3, "demo-first-light": 2 }
+  },
+  {
+    "id": "q14_sunset_drive",
+    "query": "sunset highway drive feel good english pop",
+    "relevant": { "demo-golden-hour-drive": 3, "demo-paper-satellites": 2 }
+  },
+  {
+    "id": "q15_melancholic_piano",
+    "query": "melancholic piano acoustic feeling lonely",
+    "relevant": { "demo-slow-tide": 3, "demo-first-light": 2 }
+  },
+  {
+    "id": "q16_upbeat_indie",
+    "query": "upbeat indie sing along happy song",
+    "relevant": { "demo-paper-satellites": 3, "demo-golden-hour-drive": 2 }
+  },
+  {
+    "id": "q17_party_2024",
+    "query": "2024 party hit desi dance",
+    "relevant": { "demo-chandni-street-party": 3, "demo-neon-monsoon": 1 }
+  },
+  {
+    "id": "q18_calm_ocean",
+    "query": "calm ocean night sleep breathing slow",
+    "relevant": { "demo-slow-tide": 3, "demo-first-light": 3 }
+  },
+  {
+    "id": "q19_commute_easy",
+    "query": "easy commute music not too intense",
+    "relevant": { "demo-golden-hour-drive": 2, "demo-paper-satellites": 2, "demo-neon-monsoon": 1 }
+  },
+  {
+    "id": "q20_hype_gym",
+    "query": "hype gym running fast electronic",
+    "relevant": { "demo-static-hearts": 3, "demo-chandni-street-party": 1 }
+  },
+  {
+    "id": "q21_hindi_romance",
+    "query": "hindi romantic love song",
+    "relevant": { "demo-neon-monsoon": 3, "demo-golden-hour-drive": 1 }
+  },
+  {
+    "id": "q22_study_late_night",
+    "query": "late night study ambient lofi",
+    "relevant": { "demo-midnight-study-loop": 3, "demo-first-light": 1 }
+  },
+  {
+    "id": "q23_energetic_bollywood",
+    "query": "energetic bollywood dance music",
+    "relevant": { "demo-chandni-street-party": 3, "demo-neon-monsoon": 2 }
+  },
+  {
+    "id": "q24_peaceful_morning",
+    "query": "peaceful acoustic morning hope",
+    "relevant": { "demo-first-light": 3, "demo-slow-tide": 1 }
+  },
+  {
+    "id": "q25_synthwave_dark",
+    "query": "synthwave dark aggressive electronic",
+    "relevant": { "demo-static-hearts": 3 }
+  },
+  {
+    "id": "q26_indie_english",
+    "query": "english indie song catchy chorus",
+    "relevant": { "demo-paper-satellites": 3, "demo-golden-hour-drive": 2 }
+  },
+  {
+    "id": "q27_breakup_song",
+    "query": "breakup song acoustic sad slow",
+    "relevant": { "demo-slow-tide": 3, "demo-first-light": 1 }
+  },
+  {
+    "id": "q28_road_trip_pop",
+    "query": "road trip pop songs singalong",
+    "relevant": { "demo-golden-hour-drive": 3, "demo-paper-satellites": 3 }
+  },
+  {
+    "id": "q29_meditation_sleep",
+    "query": "meditation calm sleep ambient soft",
+    "relevant": { "demo-first-light": 3, "demo-slow-tide": 2, "demo-midnight-study-loop": 1 }
+  },
+  {
+    "id": "q30_desi_party",
+    "query": "desi party upbeat dance punjabi",
+    "relevant": { "demo-chandni-street-party": 3, "demo-neon-monsoon": 1 }
+  },
+  {
+    "id": "q31_chill_evening",
+    "query": "chill evening relaxing music",
+    "relevant": { "demo-midnight-study-loop": 2, "demo-first-light": 2, "demo-slow-tide": 2, "demo-golden-hour-drive": 1 }
+  },
+  {
+    "id": "q32_angry_energy",
+    "query": "angry intense high energy music",
+    "relevant": { "demo-static-hearts": 3, "demo-chandni-street-party": 1 }
+  },
+  {
+    "id": "q33_bollywood_latest",
+    "query": "latest bollywood hindi track 2023",
+    "relevant": { "demo-neon-monsoon": 3, "demo-chandni-street-party": 1 }
+  },
+  {
+    "id": "q34_soft_acoustic",
+    "query": "soft acoustic guitar gentle song",
+    "relevant": { "demo-slow-tide": 3, "demo-first-light": 3 }
+  },
+  {
+    "id": "q35_focus_deep_work",
+    "query": "deep work concentration instrumental ambient",
+    "relevant": { "demo-midnight-study-loop": 3, "demo-first-light": 2 }
+  },
+  {
+    "id": "q36_feel_good_drive",
+    "query": "feel good driving music windows down",
+    "relevant": { "demo-golden-hour-drive": 3, "demo-paper-satellites": 2 }
+  },
+  {
+    "id": "q37_nostalgic_warm",
+    "query": "nostalgic warm indie pop memories",
+    "relevant": { "demo-paper-satellites": 3, "demo-golden-hour-drive": 1 }
+  },
+  {
+    "id": "q38_wedding_dance",
+    "query": "indian wedding dance celebration song",
+    "relevant": { "demo-chandni-street-party": 3, "demo-neon-monsoon": 1 }
+  },
+  {
+    "id": "q39_rainy_mood",
+    "query": "rainy day moody romantic hindi",
+    "relevant": { "demo-neon-monsoon": 3, "demo-slow-tide": 1 }
+  },
+  {
+    "id": "q40_sunrise_calm",
+    "query": "sunrise hopeful calm fresh start",
+    "relevant": { "demo-first-light": 3, "demo-paper-satellites": 1, "demo-golden-hour-drive": 1 }
+  }
+]
