@@ -34,3 +34,8 @@ server/server_err.txt
 .taste-skill/
 skills-lock.json
 _perf_probe.mjs
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/

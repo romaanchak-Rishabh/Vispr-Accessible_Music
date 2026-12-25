@@ -1,0 +1,109 @@
+import { expect, test } from '@playwright/test';
+import {
+  installNetworkMocks,
+  loadDemoLibrary,
+  openSidebarItem,
+  trackAudioElements,
+  trackPageErrors,
+  waitForAudioPlaying,
+} from './helpers';
+
+test.describe('Vispr smoke', () => {
+  test('boot -> demo library -> real playback -> Now Playing + queue -> local DJ -> settings', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await installNetworkMocks(page);
+    await trackAudioElements(page);
+
+    // ---------------------------------------------------------------- boot
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Listen Now' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Load demo library of 8 generated tracks/i })).toBeVisible();
+    await expect(page.getByText(/New here\? Load the demo library/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose Files Instead' })).toBeVisible();
+
+    const sidebar = page.getByRole('complementary', { name: 'Primary navigation' });
+    await expect(sidebar).toBeVisible();
+    for (const label of ['Listen Now', 'Browse', 'Search', 'Settings']) {
+      await expect(sidebar.getByRole('button', { name: label, exact: true })).toBeVisible();
+    }
+    await expect(sidebar.getByRole('button', { name: 'Open DJ to build a set from your library' })).toBeVisible();
+
+    // -------------------------------------------------------- demo library
+    await loadDemoLibrary(page);
+    await expect(page.locator('.home-hero-v2')).toBeVisible();
+    await expect(page.locator('.home-play-card .home-kicker')).toContainText('Play now · 8 tracks');
+
+    // Library lists all 8 seeded tracks.
+    await openSidebarItem(page, 'Songs');
+    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+    const rows = page.locator('.library-page .group .row button.row');
+    await expect(rows).toHaveCount(8);
+    await expect(page.locator('.library-page')).toContainText('Neon Monsoon');
+    await expect(page.locator('.library-page')).toContainText('First Light');
+
+    // -------------------------------------------------------------- play
+    await page.locator('.library-page .row', { hasText: 'Neon Monsoon' }).locator('button.row').first().click();
+    const playerBar = page.locator('.desktop-playerbar');
+    await expect(playerBar).toBeVisible();
+    await expect(playerBar.locator('.dp-v2-title')).toHaveText('Neon Monsoon');
+    await expect(playerBar.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
+    await waitForAudioPlaying(page);
+    await expect(playerBar.locator('[role="alert"]')).toHaveCount(0);
+
+    // ------------------------------------------------------- Now Playing
+    await playerBar.locator('.dp-v2-track').click();
+    const nowPlaying = page.getByRole('dialog', { name: /Now Playing: Neon Monsoon/ });
+    await expect(nowPlaying).toBeVisible();
+    await expect(nowPlaying.getByRole('heading', { name: 'Neon Monsoon' })).toBeVisible();
+    await expect(nowPlaying.locator('.np-v2-artist')).toContainText('Mira Vale');
+    await expect(nowPlaying.getByText('Now Playing', { exact: true })).toBeVisible();
+    await nowPlaying.getByRole('button', { name: 'Close Now Playing' }).click();
+    await expect(nowPlaying).toBeHidden();
+
+    // ------------------------------------------------------------- queue
+    await playerBar.getByRole('button', { name: 'Open queue' }).click();
+    const queue = page.getByRole('dialog', { name: 'Play queue' });
+    await expect(queue).toBeVisible();
+    await expect(queue.locator('.q-sheet-sub')).toContainText('8 tracks');
+    await expect(queue.getByText('Up next', { exact: true })).toBeVisible();
+    await expect(queue.getByText('Neon Monsoon').first()).toBeVisible();
+    await queue.getByRole('button', { name: 'Done' }).click();
+    await expect(queue).toBeHidden();
+
+    // ---------------------------------------------------------------- DJ
+    await sidebar.getByRole('button', { name: 'Open DJ to build a set from your library' }).click();
+    const dj = page.getByRole('dialog', { name: 'DJ', exact: true });
+    await expect(dj).toBeVisible();
+    await expect(dj).not.toContainText(/AI\s*DJ/i);
+    await expect(dj).not.toContainText(/\bAI\b/);
+    // The vinyl intro overlay clears after ~1.2s; the set builder is local because
+    // the external curated catalog is blocked by the network mock.
+    await expect(dj.locator('.dj-vinyl-intro')).toHaveCount(0, { timeout: 15_000 });
+    await dj.getByRole('button', { name: 'Make my set now' }).click();
+    const startSet = dj.getByRole('button', { name: /Start set/ });
+    await expect(startSet).toBeEnabled();
+    await expect(dj.locator('.dj-stage-meta')).toContainText('local library only');
+    const djTracks = dj.locator('.dj-track-list .dj-track-main');
+    expect(await djTracks.count()).toBeGreaterThan(0);
+
+    await startSet.click();
+    const djDock = dj.locator('.dj-player-dock');
+    await expect(djDock.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
+    await dj.getByRole('button', { name: 'Exit DJ and return to your music' }).click();
+    await expect(dj).toBeHidden();
+
+    // ----------------------------------------------------------- settings
+    await openSidebarItem(page, 'Settings');
+    await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+    await expect(page.getByText('Privacy', { exact: true })).toBeVisible();
+    await expect(page.getByText('Anonymous analytics & daily digest', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Install ID: [0-9a-f]{8}…/)).toBeVisible();
+    await expect(page.getByText(/Analytics (on|off)/)).toBeVisible();
+    const about = page.locator('.group').filter({ hasText: 'Version' });
+    await expect(about).toBeVisible();
+    await expect(about).toContainText('1.2.2');
+    await expect(page.locator('body')).not.toContainText('AI DJ');
+
+    expect(errors).toEqual([]);
+  });
+});
