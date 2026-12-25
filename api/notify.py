@@ -207,7 +207,8 @@ def app(environ, start_response):
         start_response(status, headers)
         return [body]
 
-    date = _clean(payload.get("date"), 10)
+    raw_date = payload.get("date")
+    date = raw_date.strip() if isinstance(raw_date, str) else ""
     if not _DATE_RE.match(date):
         status, headers, body = json_response(400, {"error": "invalid digest date"}, cors=cors)
         start_response(status, headers)

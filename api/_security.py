@@ -1,4 +1,4 @@
-"""Shared security helpers for Vercel Python API functions.
+﻿"""Shared security helpers for Vercel Python API functions.
 
 Goals:
 - No secrets in logs/responses.
@@ -148,10 +148,10 @@ def client_ip(environ: dict[str, Any]) -> str:
         xff = (environ.get("HTTP_X_FORWARDED_FOR") or "").strip()
         if xff:
             parts = [p.strip() for p in xff.split(",") if p.strip()]
-            if parts:
-                # Rightmost-ish client IP based on trusted proxy count.
-                idx = max(0, len(parts) - hops)
-                return parts[idx][:80]
+            # A chain shorter than the trusted proxy count is malformed/untrusted:
+            # fall back to REMOTE_ADDR instead of trusting a spoofable leftmost value.
+            if len(parts) >= hops:
+                return parts[len(parts) - hops][:80]
     return (environ.get("REMOTE_ADDR") or "unknown").strip()[:80]
 
 
@@ -212,6 +212,7 @@ def _is_public_ip(ip_str: str) -> bool:
         or ip.is_multicast
         or ip.is_reserved
         or ip.is_unspecified
+        or not ip.is_global
     )
 
 
@@ -258,7 +259,10 @@ def validate_youtube_url(raw: str) -> tuple[bool, str]:
     if host in {"localhost", "localhost.localdomain"} or host.endswith(".local"):
         return False, "invalid host"
 
-    ips = _host_ips(host)
+    try:
+        ips = _host_ips(host)
+    except Exception:
+        return False, "could not validate host"
     if not ips:
         return False, "could not validate host"
     if any(not _is_public_ip(ip) for ip in ips):
