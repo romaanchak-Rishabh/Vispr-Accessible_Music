@@ -12,7 +12,8 @@
     "test:unit": "vitest run",
     "test:api": "python -m pytest api/tests -q",
     "test:e2e": "playwright test",
-    "eval": "node scripts/eval-ai.mjs"
+    "eval": "node scripts/eval-ai.mjs",
+    "catalog:validate": "node scripts/validate-catalog.mjs"
   },
   "dependencies": {
     "@tensorflow-models/universal-sentence-encoder": "^1.3.3",

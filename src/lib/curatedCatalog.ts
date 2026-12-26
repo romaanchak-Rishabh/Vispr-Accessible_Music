@@ -1,4 +1,4 @@
-export interface CuratedCatalogTrack {
+﻿export interface CuratedCatalogTrack {
   songId: string;
   title: string;
   artist: string;
@@ -16,23 +16,26 @@ export interface CuratedCatalogTrack {
 }
 
 interface RawTrack {
-  song_id: string;
-  title: string;
-  artist: string;
-  youtube_ids?: string[];
-  duration_sec?: number;
-  entry_sec?: number;
-  exit_sec?: number;
-  play_full?: boolean;
-  era?: string;
-  language?: string;
-  subtype?: string;
-  energy?: number;
-  tags?: string[];
-  style?: string;
+  song_id?: unknown;
+  title?: unknown;
+  artist?: unknown;
+  youtube_id?: unknown;
+  youtube_ids?: unknown;
+  duration_sec?: unknown;
+  entry_sec?: unknown;
+  exit_sec?: unknown;
+  play_full?: unknown;
+  era?: unknown;
+  language?: unknown;
+  subtype?: unknown;
+  energy?: unknown;
+  tags?: unknown;
+  style?: unknown;
 }
 
-interface Catalog {
+interface CatalogDocument {
+  schema_version?: unknown;
+  source?: unknown;
   sets?: Record<string, RawTrack[]>;
 }
 
@@ -43,28 +46,61 @@ export interface CuratedSet {
   tracks: CuratedCatalogTrack[];
 }
 
-const CATALOG_URL = 'https://raw.githubusercontent.com/aareeray/naux-party/main/data/catalog.json';
+// Repo-owned, versioned catalog (no runtime dependency on external repos).
+const CATALOG_URL = '/catalog/dj-catalog.v1.json';
 
 let cache: { sets: CuratedSet[]; all: CuratedCatalogTrack[]; songs: CuratedCatalogTrack[] } | null = null;
+let inflight: Promise<{ sets: CuratedSet[]; all: CuratedCatalogTrack[]; songs: CuratedCatalogTrack[] }> | null = null;
+
+function asString(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function asStringArray(value: unknown, max = 12): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean).slice(0, max);
+}
+
+function asInt(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n) : fallback;
+}
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+function isYoutubeId(value: string): boolean {
+  return /^[A-Za-z0-9_-]{11}$/.test(value);
+}
 
 function mapTrack(raw: RawTrack): CuratedCatalogTrack | null {
-  const youtubeId = raw.youtube_ids?.[0];
-  if (!youtubeId || !raw.title) return null;
+  const youtubeIds = asStringArray(raw.youtube_ids, 8).filter(isYoutubeId);
+  const youtubeId = isYoutubeId(asString(raw.youtube_id)) ? asString(raw.youtube_id) : (youtubeIds[0] ?? '');
+  const title = asString(raw.title).slice(0, 200);
+  const artist = asString(raw.artist).slice(0, 200);
+  const songId = asString(raw.song_id).slice(0, 140);
+  if (!title || !youtubeId || !songId) return null;
+  const durationSec = Math.max(0, asInt(raw.duration_sec, 0));
+  let entrySec = clamp(asInt(raw.entry_sec, 0), 0, durationSec || 86400);
+  let exitSec = clamp(asInt(raw.exit_sec, 0), 0, durationSec || 86400);
+  if (durationSec > 0 && exitSec > durationSec) exitSec = durationSec;
+  if (exitSec > 0 && entrySec >= exitSec) entrySec = Math.max(0, exitSec - 15);
   return {
-    songId: raw.song_id,
-    title: raw.title,
-    artist: raw.artist || 'Unknown Artist',
+    songId,
+    title,
+    artist,
     youtubeId,
-    durationSec: raw.duration_sec ?? 0,
-    entrySec: Math.max(0, raw.entry_sec ?? 0),
-    exitSec: Math.max(0, raw.exit_sec ?? 0),
-    playFull: Boolean(raw.play_full),
-    era: raw.era ?? '',
-    language: raw.language ?? '',
-    subtype: raw.subtype ?? '',
-    energy: raw.energy ?? 5,
-    tags: raw.tags ?? [],
-    style: raw.style ?? '',
+    durationSec,
+    entrySec,
+    exitSec,
+    playFull: raw.play_full === true,
+    era: asString(raw.era).slice(0, 40),
+    language: asString(raw.language).slice(0, 40),
+    subtype: asString(raw.subtype).slice(0, 40),
+    energy: clamp(asInt(raw.energy, 5), 0, 10),
+    tags: asStringArray(raw.tags, 12).map((t) => t.slice(0, 40)),
+    style: asString(raw.style).slice(0, 40),
   };
 }
 
@@ -77,58 +113,66 @@ function niceLabel(id: string): string {
 }
 
 function describeSet(_id: string, tracks: CuratedCatalogTrack[]): string {
+  // Original copy (not sourced from external catalog).
   const langs = [...new Set(tracks.map((t) => t.language).filter(Boolean))];
   const subs = [...new Set(tracks.map((t) => t.subtype).filter(Boolean))];
   const bits = [...langs.slice(0, 2), ...subs.slice(0, 2)].map(niceLabel);
   return bits.length > 0 ? bits.join(' · ') : 'Curated mix';
 }
 
-export async function loadCuratedCatalog(): Promise<{ sets: CuratedSet[]; all: CuratedCatalogTrack[]; songs: CuratedCatalogTrack[] }> {
-  if (cache) return cache;
-  const res = await fetch(CATALOG_URL);
-  if (!res.ok) throw new Error(`Catalog fetch failed (${res.status})`);
-  const data = (await res.json()) as Catalog;
-  const all: CuratedCatalogTrack[] = [];
-  const songs: CuratedCatalogTrack[] = [];
-  const seenAll = new Set<string>();
-  const sets: CuratedSet[] = [];
-  for (const [id, list] of Object.entries(data.sets ?? {})) {
-    if (!Array.isArray(list) || list.length === 0) continue;
-    const tracks: CuratedCatalogTrack[] = [];
-    const seen = new Set<string>();
-    for (const raw of list) {
-      const t = mapTrack(raw);
-      if (!t || seen.has(t.songId)) continue;
-      seen.add(t.songId);
-      tracks.push(t);
-      if (!seenAll.has(t.songId)) { seenAll.add(t.songId); all.push(t); }
-    }
-    if (tracks.length === 0) continue;
-    sets.push({ id, label: niceLabel(id), description: describeSet(id, tracks), tracks });
-  }
-  const seenSong = new Set<string>();
-  for (const raw of ((data as any).songs ?? []) as RawTrack[]) {
-    const t = mapTrack(raw);
-    if (!t || seenSong.has(t.songId)) continue;
-    seenSong.add(t.songId);
-    songs.push(t);
-  }
-  cache = { sets, all, songs };
-  return cache;
+export function __resetCuratedCatalogCacheForTests(): void {
+  cache = null;
+  inflight = null;
 }
 
-// Back-compat: flatten for old callers (not used now)
-export function pickCuratedSet(tracks: CuratedCatalogTrack[], opts: { language?: string; energy?: 'low' | 'medium' | 'high' | null; limit?: number; seed?: string }): CuratedCatalogTrack[] {
-  const limit = opts.limit ?? 12;
-  let pool = tracks.slice();
-  if (opts.language) {
-    const byLang = pool.filter((t) => t.language.toLowerCase() === opts.language!.toLowerCase());
-    if (byLang.length >= 6) pool = byLang;
+export async function loadCuratedCatalog(): Promise<{ sets: CuratedSet[]; all: CuratedCatalogTrack[]; songs: CuratedCatalogTrack[] }> {
+  if (cache) return cache;
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const res = await fetch(CATALOG_URL, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(`Catalog fetch failed (${res.status})`);
+    const data = (await res.json()) as CatalogDocument;
+    if (!data || typeof data !== 'object' || !data.sets || typeof data.sets !== 'object') {
+      throw new Error('Catalog format is invalid');
+    }
+    const all: CuratedCatalogTrack[] = [];
+    const songs: CuratedCatalogTrack[] = [];
+    const seenAll = new Set<string>();
+    const sets: CuratedSet[] = [];
+    for (const [id, list] of Object.entries(data.sets ?? {})) {
+      if (!Array.isArray(list) || list.length === 0) continue;
+      const tracks: CuratedCatalogTrack[] = [];
+      const seen = new Set<string>();
+      for (const raw of list) {
+        const t = mapTrack(raw as RawTrack);
+        if (!t || seen.has(t.songId)) continue;
+        seen.add(t.songId);
+        tracks.push(t);
+        if (!seenAll.has(t.songId)) {
+          seenAll.add(t.songId);
+          all.push(t);
+        }
+        if (/^generic-/i.test(id) && !seenAll.has(`song:${t.songId}`)) {
+          songs.push(t);
+          seenAll.add(`song:${t.songId}`);
+        }
+      }
+      if (tracks.length === 0) continue;
+      sets.push({
+        id,
+        label: niceLabel(id),
+        description: describeSet(id, tracks),
+        tracks,
+      });
+    }
+    // Fallback if the catalog has no generic-* buckets: use first track per song.
+    const sourceSongs = songs.length > 0 ? songs : all;
+    cache = { sets, all, songs: sourceSongs };
+    return cache;
+  })();
+  try {
+    return await inflight;
+  } finally {
+    inflight = null;
   }
-  if (opts.energy) {
-    const want = opts.energy === 'high' ? [7, 10] : opts.energy === 'medium' ? [4, 7] : [1, 5];
-    const byEnergy = pool.filter((t) => t.energy >= want[0] && t.energy <= want[1]);
-    if (byEnergy.length >= 6) pool = byEnergy;
-  }
-  return pool.slice(0, limit);
 }
