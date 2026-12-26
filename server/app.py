@@ -200,9 +200,10 @@ def _send_fcm_push(title, body, url="/"):
     print(f"[push] Sent push to {sent}/{len(tokens)} device(s)")
     return sent
 
-# Load .env file from project root only when explicitly enabled for local/dev use.
-# This avoids accidentally importing unrelated local secrets in hosted environments.
-if os.environ.get("LOAD_DOTENV", "").strip().lower() in {"1", "true", "yes"}:
+# Load .env file from project root for local dev (`python server/app.py`), or only
+# when explicitly enabled elsewhere. This avoids accidentally importing unrelated
+# local secrets in hosted environments while keeping local dev parity with Vercel.
+if os.environ.get("LOAD_DOTENV", "").strip().lower() in {"1", "true", "yes"} or __name__ == "__main__":
     _env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
     if os.path.isfile(_env_path):
         with open(_env_path) as _f:
@@ -633,6 +634,28 @@ def _rate_limit(ip: str, bucket: str, limit: int, window_sec: int) -> bool:
     return count <= limit
 
 
+_API_HELPERS = {}
+
+
+def _get_api_helper(filename):
+    """Load a shared api/<filename> module once (local dev parity with Vercel)."""
+    if filename in _API_HELPERS:
+        return _API_HELPERS[filename]
+    import importlib.util
+    import sys
+
+    api_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "api"))
+    if api_dir not in sys.path:
+        sys.path.insert(0, api_dir)
+    spec = importlib.util.spec_from_file_location("vispr_" + os.path.splitext(filename)[0] + "_api", os.path.join(api_dir, filename))
+    if spec is None or spec.loader is None:
+        raise RuntimeError(filename + " unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _API_HELPERS[filename] = module
+    return module
+
+
 _GEMINI_HELPER = None
 
 
@@ -729,6 +752,32 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(429, {"error": "too many requests"})
                 return
             self._handle_gemini()
+            return
+
+        # Constrained DJ planner + official YouTube search (same handlers as Vercel /api).
+        if path == "/api/dj_plan":
+            try:
+                helper = _get_api_helper("dj_plan.py")
+            except Exception:
+                self._json(503, {"error": "DJ planner is unavailable on the server."})
+                return
+            self._handle_wsgi_api(helper, max_bytes=64 * 1024)
+            return
+        if path == "/api/youtube_search":
+            try:
+                helper = _get_api_helper("youtube_search.py")
+            except Exception:
+                self._json(503, {"error": "YouTube search is unavailable on the server."})
+                return
+            self._handle_wsgi_api(helper, max_bytes=4 * 1024)
+            return
+        if path == "/api/dj_discover":
+            try:
+                helper = _get_api_helper("dj_discover.py")
+            except Exception:
+                self._json(503, {"error": "Song discovery is unavailable on the server."})
+                return
+            self._handle_wsgi_api(helper, max_bytes=8 * 1024)
             return
 
         valid = ("/api/resolve", "/api/resolve_v2", "/api/info", "/api/download", "/api/download_v2", "/api/search_v2")
@@ -978,6 +1027,50 @@ class Handler(BaseHTTPRequestHandler):
         _save_tokens(tokens)
         self._json(200, {"ok": True, "count": len(tokens)})
 
+
+    def _handle_wsgi_api(self, module, *, max_bytes):
+        """Dispatch a request to a WSGI-style api/*.py module (local dev parity)."""
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            length = 0
+        if length < 0 or length > max_bytes:
+            self._json(413, {"error": "request too large"})
+            return
+        raw = self.rfile.read(length) if length else b""
+        captured = {}
+
+        def start_response(status, headers, exc_info=None):  # noqa: ARG001
+            captured["status"] = int(str(status).split(" ", 1)[0])
+            captured["headers"] = list(headers)
+
+        environ = {
+            "REQUEST_METHOD": self.command,
+            "PATH_INFO": self.path.split("?")[0],
+            "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+            "CONTENT_LENGTH": str(len(raw)),
+            "HTTP_ORIGIN": (self.headers.get("Origin") or "").strip(),
+            "REMOTE_ADDR": self.client_address[0] if self.client_address else "unknown",
+            "wsgi.input": io.BytesIO(raw),
+        }
+        try:
+            body = b"".join(module.app(environ, start_response))
+        except Exception:
+            self._json(500, {"error": "internal server error"})
+            return
+        self.send_response(captured.get("status", 500))
+        has_length = False
+        for key, value in captured.get("headers", []):
+            if key.lower() == "content-length":
+                has_length = True
+            self.send_header(key, value)
+        if not has_length:
+            self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _handle_gemini(self):
         """Proxy bounded metadata requests to the shared Gemini helper."""
