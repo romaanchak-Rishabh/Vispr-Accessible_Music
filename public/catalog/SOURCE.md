@@ -17,6 +17,7 @@ Because the source license/permission is unclear:
 - We **do not copy** source repository code, artwork, marketing copy, or other expressive prose.
 - Set labels/descriptions shown in Vispr are generated/owned by Vispr code (`src/lib/curatedCatalog.ts`), not copied from the source.
 - Large derived analysis blobs not used by Vispr (e.g. `heat`) and uncertain flags were removed during normalization.
+- Long multi-song compilation/jukebox/mashup videos (all 49 entries over 600s, which made up the `all-in-one` set) were removed so every playlist entry is an individual song rather than one video containing many songs.
 
 If the upstream licensing becomes clear, update this file and the catalog metadata accordingly.
 

@@ -17,7 +17,7 @@ This folder contains the curated DJ catalog used by Vispr.
 npm run catalog:validate
 ```
 
-Validation checks schema/version/source metadata, set IDs, required fields, duplicate/invalid IDs, YouTube ID format, duration/entry/exit bounds, and energy ranges.
+Validation checks schema/version/source metadata, set IDs, required fields, duplicate/invalid IDs, YouTube ID format, duration/entry/exit bounds, energy ranges, and single-song rules (duration <= 600s and no compilation/playlist/jukebox/mashup-style titles). The catalog no longer contains the removed hour-long `all-in-one` compilation set; each entry is an individual song.
 
 ## Playback
 The catalog stores YouTube video IDs only. Vispr plays them via the official YouTube embed/player (visible). There is no audio extraction/download in the YouTube embed path.

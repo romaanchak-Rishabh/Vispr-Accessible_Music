@@ -12,6 +12,32 @@ const errors = [];
 const warn = (msg) => errors.push(msg);
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const ytId = /^[A-Za-z0-9_-]{11}$/;
+const MAX_SINGLE_TRACK_DURATION_SEC = 600;
+// Keep catalog entries individual songs: reject compilation/playlist/jukebox-like titles.
+const COMPILATION_TITLE_RE = new RegExp(
+  [
+    '\\btop\\s+\\d+\\b',
+    "\\btop\\s+(?:[\\w'&-]+\\s+){0,3}songs?\\b",
+    '\\bplaylist\\b',
+    '\\bjukebox\\b',
+    '\\bnon[\\s-]?stop\\b',
+    '\\bmashups?\\b',
+    '\\bmixtape\\b',
+    '\\bmegamix\\b',
+    '\\bmedley\\b',
+    '\\bcompilation\\b',
+    '\\bfull\\s+album\\b',
+    '\\ball[\\s-]?time\\b',
+    '\\bbest\\s+of\\b',
+    '\\b\\d+(?:\\.\\d+)?\\s*(?:hours?|hrs?)\\b',
+    "\\b(?:best|greatest)\\s+(?:[\\w'&-]+\\s+){0,3}songs\\b",
+    '\\b(?:songs?|music)\\s+(?:19|20)\\d{2}\\b',
+    '\\bcollection\\b',
+    '\\b\\d+\\s+songs?\\b',
+    '\\bcontinuous\\b',
+  ].join('|'),
+  'i',
+);
 
 if (!isObj(doc)) warn('root must be an object');
 if (doc?.schema_version !== 1) warn(`schema_version must be 1, got ${JSON.stringify(doc?.schema_version)}`);
@@ -50,6 +76,7 @@ else {
         if (typeof t[k] !== 'string' || !t[k].trim()) warn(`${where}.${k} is required`);
         else if (t[k].length > 200) warn(`${where}.${k} too long`);
       }
+      if (typeof t.title === 'string' && COMPILATION_TITLE_RE.test(t.title)) warn(`${where}.title looks like a multi-song compilation/playlist: ${t.title}`);
       const ids = Array.isArray(t.youtube_ids) ? t.youtube_ids : [];
       const y = t.youtube_id;
       if (typeof y !== 'string' || !ytId.test(y)) warn(`${where}.youtube_id invalid`);
@@ -57,6 +84,9 @@ else {
       if (typeof y === 'string' && ids.length > 0 && !ids.includes(y)) warn(`${where}.youtube_id must be included in youtube_ids`);
       for (const k of ['duration_sec', 'entry_sec', 'exit_sec']) {
         if (!Number.isInteger(t[k]) || t[k] < 0) warn(`${where}.${k} must be non-negative integer`);
+      }
+      if (Number.isInteger(t.duration_sec) && t.duration_sec > MAX_SINGLE_TRACK_DURATION_SEC) {
+        warn(`${where}.duration_sec must be <= ${MAX_SINGLE_TRACK_DURATION_SEC} (individual songs only): ${t.duration_sec}`);
       }
       if (Number.isInteger(t.duration_sec) && t.duration_sec > 0) {
         if (t.entry_sec >= t.duration_sec) warn(`${where}.entry_sec must be < duration_sec`);
