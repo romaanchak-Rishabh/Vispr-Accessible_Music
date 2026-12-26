@@ -1,6 +1,6 @@
-import type { YouTubeSearchResult } from './youtubeSearch';
+import { isSingleSongTitle, type YouTubeSearchResult } from './youtubeSearch';
 
-export type DiscoverTool = 'youtube_search' | 'google_search';
+export type DiscoverTool = 'youtube_search' | 'google_search' | 'gemini_search';
 
 export interface DjDiscoverOutcome {
   results: YouTubeSearchResult[];
@@ -13,7 +13,7 @@ export interface DjDiscoverOutcome {
 }
 
 const DISCOVER_TIMEOUT_MS = 25_000;
-const TOOLS: DiscoverTool[] = ['youtube_search', 'google_search'];
+const TOOLS: DiscoverTool[] = ['youtube_search', 'google_search', 'gemini_search'];
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 function asTool(value: unknown): DiscoverTool | '' {
@@ -21,8 +21,9 @@ function asTool(value: unknown): DiscoverTool | '' {
 }
 
 /**
- * Ask the server-side discovery router to choose a tool (YouTube search or
- * Google search restricted to YouTube) and return factual video metadata.
+ * Ask the server-side discovery router to choose a tool (YouTube search,
+ * Google Programmable Search restricted to YouTube, or Gemini Google Search
+ * grounding resolved to real YouTube IDs) and return factual video metadata.
  * Only the query/request text is sent; results are plan candidates and never
  * auto-play. The API keys stay on the server.
  */
@@ -68,7 +69,7 @@ export async function discoverSongs(
       if (!r || typeof r !== 'object') continue;
       const videoId = typeof r.videoId === 'string' ? r.videoId : '';
       const title = typeof r.title === 'string' ? r.title.trim().slice(0, 200) : '';
-      if (!VIDEO_ID_RE.test(videoId) || !title || seen.has(videoId)) continue;
+      if (!VIDEO_ID_RE.test(videoId) || !title || seen.has(videoId) || !isSingleSongTitle(title)) continue;
       seen.add(videoId);
       results.push({
         videoId,
@@ -108,6 +109,7 @@ export async function discoverSongs(
 
 export function discoverToolLabel(tool: DiscoverTool | ''): string {
   if (tool === 'google_search') return 'Google search (YouTube results)';
+  if (tool === 'gemini_search') return 'Gemini Google Search grounding';
   if (tool === 'youtube_search') return 'YouTube search';
   return 'Song search';
 }
@@ -120,6 +122,8 @@ export function discoverSourceLabel(source: string): string {
       return 'existing RapidAPI YouTube search provider';
     case 'google_custom_search':
       return 'official Google Programmable Search JSON API';
+    case 'gemini_google_search':
+      return 'Gemini Google Search grounding (video IDs resolved via YouTube search)';
     case 'none':
       return 'no provider';
     default:

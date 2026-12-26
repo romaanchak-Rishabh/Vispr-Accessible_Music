@@ -25,6 +25,87 @@ TIMEOUT_SEC = 10
 MAX_PROVIDER_BYTES = 128 * 1024
 MAX_QUERY_CHARS = 120
 MAX_RESULTS = 8
+MAX_SINGLE_TRACK_DURATION_SEC = 600
+
+# Playlist entries must be individual songs, not compilations / jukeboxes /
+# mashups / playlists that bundle many songs into one YouTube video.
+_COMPILATION_PATTERNS = (
+    r"\btop\s+\d+\b",
+    r"\btop\s+(?:[\w'&-]+\s+){0,3}songs?\b",
+    r"\bplaylist\b",
+    r"\bjukebox\b",
+    r"\bnon[\s-]?stop\b",
+    r"\bmashups?\b",
+    r"\bmixtape\b",
+    r"\bmegamix\b",
+    r"\bmedley\b",
+    r"\bcompilation\b",
+    r"\bfull\s+album\b",
+    r"\ball[\s-]?time\b",
+    r"\bbest\s+of\b",
+    r"\b\d+(?:\.\d+)?\s*(?:hours?|hrs?)\b",
+    r"\b(?:best|greatest)\s+(?:[\w'&-]+\s+){0,3}songs\b",
+    r"\b(?:songs?|music)\s+(?:19|20)\d{2}\b",
+    r"\bcollection\b",
+    r"\b\d+\s+songs?\b",
+    r"\bcontinuous\b",
+)
+_COMPILATION_TITLE_RE = re.compile("|".join(_COMPILATION_PATTERNS), re.IGNORECASE)
+
+# Broad requests like "christmas songs" are ranked mostly by hour-long
+# compilations. When the base query yields too few individual songs, these
+# extra phrasings surface official audio/video uploads of single songs.
+_SUPPLEMENTAL_QUERY_SUFFIXES = (" official audio", " official video")
+_QUERY_ALREADY_QUALIFIED = ("official", "audio", "video", "lyrics", "live", "remix", "cover")
+
+
+def _supplemental_queries(query: str) -> list[str]:
+    lower = query.lower()
+    if any(term in lower for term in _QUERY_ALREADY_QUALIFIED):
+        return []
+    out: list[str] = []
+    for suffix in _SUPPLEMENTAL_QUERY_SUFFIXES:
+        variant = _clean_query(f"{query}{suffix}")
+        if variant and variant.lower() != lower:
+            out.append(variant)
+    return out
+
+
+def _merge_results(target: list[dict[str, Any]], seen: set[str], obj: object, max_results: int) -> None:
+    if not isinstance(obj, dict):
+        return
+    raw = obj.get("results")
+    if not isinstance(raw, list):
+        return
+    for r in raw:
+        if len(target) >= max_results:
+            return
+        if not isinstance(r, dict):
+            continue
+        vid = r.get("videoId")
+        if not isinstance(vid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", vid) or vid in seen:
+            continue
+        if not is_single_song(r.get("title")):
+            continue
+        seen.add(vid)
+        target.append(r)
+
+
+def is_single_song_title(title: object) -> bool:
+    """True when the title looks like one song, not a multi-song compilation."""
+    if not isinstance(title, str) or not title.strip():
+        return False
+    return _COMPILATION_TITLE_RE.search(title) is None
+
+
+def is_single_song(title: object, duration_sec: object = None) -> bool:
+    """True for an individual song title within the max single-track duration."""
+    if not is_single_song_title(title):
+        return False
+    if isinstance(duration_sec, (int, float)) and not isinstance(duration_sec, bool):
+        if duration_sec > MAX_SINGLE_TRACK_DURATION_SEC:
+            return False
+    return True
 
 
 def _clean_query(value: object) -> str:
@@ -49,12 +130,14 @@ def _read_body(resp: Any, *, max_bytes: int = MAX_PROVIDER_BYTES) -> bytes:
 
 
 def _search_official(query: str, *, key: str, published_after: str | None = None, max_results: int = MAX_RESULTS) -> tuple[int, dict[str, Any]]:
+    # Request extra candidates since compilation/playlist videos are filtered out.
+    fetch_limit = min(25, max(max_results * 3, max_results))
     params = {
         "part": "snippet",
         "type": "video",
         "videoEmbeddable": "true",
         "safeSearch": "moderate",
-        "maxResults": str(max(1, min(MAX_RESULTS, max_results))),
+        "maxResults": str(fetch_limit),
         "q": query,
         "key": key,
     }
@@ -92,6 +175,9 @@ def _search_official(query: str, *, key: str, published_after: str | None = None
             title = snippet.get("title") if isinstance(snippet.get("title"), str) else ""
             channel = snippet.get("channelTitle") if isinstance(snippet.get("channelTitle"), str) else ""
             published = snippet.get("publishedAt") if isinstance(snippet.get("publishedAt"), str) else ""
+            clean_title = " ".join(title.split())[:200]
+            if not clean_title or not is_single_song(clean_title):
+                continue
             thumb = ""
             thumbs = snippet.get("thumbnails")
             if isinstance(thumbs, dict):
@@ -102,12 +188,14 @@ def _search_official(query: str, *, key: str, published_after: str | None = None
                         break
             results.append({
                 "videoId": video_id,
-                "title": " ".join(title.split())[:200],
+                "title": clean_title,
                 "artist": " ".join(channel.split())[:200],
                 "publishedAt": published[:40],
                 "thumbnailUrl": thumb[:500],
                 "source": "youtube",
             })
+            if len(results) >= max_results:
+                break
     return 200, {"results": results, "source": "youtube_data_api_v3"}
 
 
@@ -123,35 +211,76 @@ def _search_rapidapi(query: str, *, max_results: int = MAX_RESULTS) -> tuple[int
             sys.path.insert(0, v2_dir)
         from search import search_youtube  # type: ignore[import-not-found]
 
-        raw_results = search_youtube(query, limit=max(1, min(MAX_RESULTS, max_results)))
+        # Fetch extra candidates so filtering out compilations still fills the limit.
+        fetch_limit = min(20, max(max_results * 3, max_results))
+        raw_results = search_youtube(query, limit=fetch_limit)
     except Exception:
         return 502, {"error": "YouTube search is unavailable."}
     results = []
+    seen: set[str] = set()
     for r in raw_results or []:
         video_id = str(getattr(r, "id", "") or "").strip()
-        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) or video_id in seen:
             continue
+        title = " ".join(str(getattr(r, "title", "") or "").split())[:200]
+        duration = getattr(r, "duration", None)
+        if not title or not is_single_song(title, duration):
+            continue
+        seen.add(video_id)
         results.append({
             "videoId": video_id,
-            "title": " ".join(str(getattr(r, "title", "") or "").split())[:200],
+            "title": title,
             "artist": " ".join(str(getattr(r, "uploader", "") or "").split())[:200],
             "publishedAt": "",
             "thumbnailUrl": str(getattr(r, "thumbnail", "") or "")[:500],
             "source": "youtube",
         })
+        if len(results) >= max_results:
+            break
     return 200, {"results": results, "source": "rapidapi_youtube_search"}
 
 
 def _search(query: str, *, published_after: str | None = None, max_results: int = MAX_RESULTS) -> tuple[int, dict[str, Any]]:
     official_key = (os.environ.get("YOUTUBE_API_KEY") or os.environ.get("YOUTUBE_DATA_API_KEY") or "").strip()
+    provider = None
     if official_key:
         status, obj = _search_official(query, key=official_key, published_after=published_after, max_results=max_results)
-        if status == 200 or not (os.environ.get("RAPIDAPI_KEY") or "").strip():
+        if status == 200:
+            provider = lambda q, m: _search_official(q, key=official_key, published_after=published_after, max_results=m)
+        elif (os.environ.get("RAPIDAPI_KEY") or "").strip():
+            # Official key rejected/timed out: fall back to the existing provider if available.
+            fb_status, fb_obj = _search_rapidapi(query, max_results=max_results)
+            if fb_status == 200:
+                status, obj = fb_status, fb_obj
+                provider = lambda q, m: _search_rapidapi(q, max_results=m)
+            else:
+                return status, obj
+        else:
             return status, obj
-        # Official key rejected/timed out: fall back to the existing provider if available.
-        fb_status, fb_obj = _search_rapidapi(query, max_results=max_results)
-        return (fb_status, fb_obj) if fb_status == 200 else (status, obj)
-    return _search_rapidapi(query, max_results=max_results)
+    else:
+        status, obj = _search_rapidapi(query, max_results=max_results)
+        if status == 200:
+            provider = lambda q, m: _search_rapidapi(q, max_results=m)
+    if status != 200 or provider is None:
+        return status, obj
+
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    _merge_results(results, seen, obj, max_results)
+    source = obj.get("source") or "youtube_search"
+    if len(results) < max_results:
+        for variant in _supplemental_queries(query):
+            try:
+                v_status, v_obj = provider(variant, max_results)
+            except Exception:
+                break
+            if v_status != 200:
+                # Rate-limited/error on an optional extra query: keep the primary results.
+                break
+            _merge_results(results, seen, v_obj, max_results)
+            if len(results) >= max_results:
+                break
+    return 200, {"results": results, "source": source}
 
 
 def app(environ, start_response):

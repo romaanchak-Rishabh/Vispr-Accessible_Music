@@ -56,6 +56,27 @@ describe('discoverSongs client', () => {
     expect(out.results[0].source).toBe('youtube');
   });
 
+  it('recognizes Gemini grounding and drops compilation-style results client-side', async () => {
+    vi.stubGlobal('fetch', mockFetchResponse(200, {
+      tool_planned: 'gemini_search',
+      tool_used: 'gemini_search',
+      tool_reason: 'Fresh songs via grounding.',
+      source: 'gemini_google_search',
+      results: [
+        { videoId: 'abcdefghijk', title: 'Wham! - Last Christmas', artist: 'Wham!' },
+        { videoId: 'bcdefghijkl', title: 'Top 50 Christmas Songs of All Time', artist: 'Comp' },
+        { videoId: 'cdefghijklm', title: '2 Hours of Christmas Music', artist: 'Comp' },
+        { videoId: 'defghijklmn', title: 'Mariah Carey - All I Want for Christmas Is You', artist: 'Mariah Carey' },
+      ],
+    }));
+    const out = await discoverSongs('christmas songs');
+    expect(out.error).toBeNull();
+    expect(out.toolPlanned).toBe('gemini_search');
+    expect(out.toolUsed).toBe('gemini_search');
+    expect(out.source).toBe('gemini_google_search');
+    expect(out.results.map((r) => r.videoId)).toEqual(['abcdefghijk', 'defghijklmn']);
+  });
+
   it('normalizes unknown tool names and keeps the server error message', async () => {
     vi.stubGlobal('fetch', mockFetchResponse(503, { error: 'Google search is not configured on the server.', tool_used: 'shell_exec' }));
     const out = await discoverSongs('christmas songs');
@@ -102,11 +123,25 @@ describe('discoverSongs client', () => {
 
   it('labels tools and sources honestly', () => {
     expect(discoverToolLabel('google_search')).toContain('Google search');
+    expect(discoverToolLabel('gemini_search')).toContain('Gemini');
     expect(discoverToolLabel('youtube_search')).toBe('YouTube search');
     expect(discoverToolLabel('')).toBe('Song search');
     expect(discoverSourceLabel('youtube_data_api_v3')).toContain('official YouTube Data API v3');
     expect(discoverSourceLabel('rapidapi_youtube_search')).toContain('RapidAPI');
     expect(discoverSourceLabel('google_custom_search')).toContain('Google Programmable Search');
+    expect(discoverSourceLabel('gemini_google_search')).toContain('Gemini Google Search grounding');
     expect(discoverSourceLabel('')).toBe('unknown source');
+  });
+
+  it('detects single-song titles vs compilations', async () => {
+    const { isSingleSongTitle } = await import('../../src/lib/youtubeSearch');
+    expect(isSingleSongTitle('Wham! - Last Christmas (Official Video)')).toBe(true);
+    expect(isSingleSongTitle('Mariah Carey - All I Want for Christmas Is You')).toBe(true);
+    expect(isSingleSongTitle('Top 50 Christmas Songs of All Time')).toBe(false);
+    expect(isSingleSongTitle('Christmas Songs Playlist')).toBe(false);
+    expect(isSingleSongTitle('Non-Stop Arijit Singh Jukebox 2026')).toBe(false);
+    expect(isSingleSongTitle('Arijit Singh Mashup 2025')).toBe(false);
+    expect(isSingleSongTitle('Best Of Arijit Singh 2024')).toBe(false);
+    expect(isSingleSongTitle('2 Hours of Christmas Music')).toBe(false);
   });
 });

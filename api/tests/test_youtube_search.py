@@ -77,6 +77,10 @@ def test_success_parses_and_filters_results(monkeypatch):
     seen = {}
 
     def fake_urlopen(req, timeout=None):
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)
+        if params.get('q') != ['christmas songs']:
+            # Supplemental single-song queries are not part of this assertion.
+            return FakeResp({'items': []})
         seen['url'] = req.full_url
         seen['timeout'] = timeout
         return FakeResp({
@@ -204,7 +208,12 @@ def test_rapidapi_fallback_used_when_no_official_key(monkeypatch):
             'source': 'youtube',
         },
     ]
-    assert calls == [('christmas songs', 8)]
+    # Fewer than 8 single songs: supplemental official audio/video queries run and add no new IDs.
+    assert calls == [
+        ('christmas songs', 20),
+        ('christmas songs official audio', 20),
+        ('christmas songs official video', 20),
+    ]
 
 
 def test_official_failure_falls_back_to_rapidapi(monkeypatch):
@@ -221,6 +230,141 @@ def test_official_failure_falls_back_to_rapidapi(monkeypatch):
     assert status == 200
     assert json_body(body)['source'] == 'rapidapi_youtube_search'
     assert calls
+
+
+def test_rapidapi_fallback_filters_compilations_and_long_videos(monkeypatch):
+    monkeypatch.setenv('RAPIDAPI_KEY', 'test-rapid-key')
+    calls = []
+    def search_youtube(query, limit=5):
+        calls.append((query, limit))
+        return [
+            types.SimpleNamespace(id='abcdefghijk', title='Wham! - Last Christmas (Official Video)', uploader='Wham!', duration=264, thumbnail=''),
+            types.SimpleNamespace(id='bcdefghijkl', title='Top 50 Christmas Songs of All Time', uploader='Comp', duration=300, thumbnail=''),
+            types.SimpleNamespace(id='cdefghijklm', title='Christmas Jukebox', uploader='Comp', duration=0, thumbnail=''),
+            types.SimpleNamespace(id='defghijklmn', title='A Very Long Single Song', uploader='Band', duration=601, thumbnail=''),
+            types.SimpleNamespace(id='efghijklmno', title='Mariah Carey - All I Want for Christmas Is You', uploader='Mariah Carey', duration=241, thumbnail=''),
+        ]
+    monkeypatch.setitem(sys.modules, 'search', types.SimpleNamespace(search_youtube=search_youtube))
+    status, _, body = post({'query': 'christmas songs'})
+    assert status == 200
+    data = json_body(body)
+    assert [r['videoId'] for r in data['results']] == ['abcdefghijk', 'efghijklmno']
+    assert calls == [
+        ('christmas songs', 20),
+        ('christmas songs official audio', 20),
+        ('christmas songs official video', 20),
+    ]
+
+
+def test_supplemental_queries_fill_limit_with_distinct_single_songs(monkeypatch):
+    monkeypatch.setenv('RAPIDAPI_KEY', 'test-rapid-key')
+    calls = []
+    base_songs = [
+        types.SimpleNamespace(id='abcdefghijk', title='Wham! - Last Christmas (Official Video)', uploader='Wham!', duration=264, thumbnail=''),
+        types.SimpleNamespace(id='bcdefghijkl', title='Top 50 Christmas Songs of All Time', uploader='Comp', duration=7200, thumbnail=''),
+    ]
+    audio_songs = [
+        types.SimpleNamespace(id='cdefghijklm', title='Mariah Carey - All I Want for Christmas Is You (Official Audio)', uploader='Mariah Carey', duration=241, thumbnail=''),
+        types.SimpleNamespace(id='abcdefghijk', title='Duplicate Video', uploader='Dup', duration=200, thumbnail=''),
+        types.SimpleNamespace(id='defghijklmn', title='Best Christmas Songs 2026', uploader='Comp', duration=300, thumbnail=''),
+    ]
+    video_songs = [
+        types.SimpleNamespace(id='efghijklmno', title='Michael Buble - It\'s Beginning To Look A Lot Like Christmas', uploader='Michael Buble', duration=208, thumbnail=''),
+        types.SimpleNamespace(id='cdefghijklm', title='Duplicate From Official Audio', uploader='Dup', duration=200, thumbnail=''),
+    ]
+
+    def search_youtube(query, limit=5):
+        calls.append((query, limit))
+        return {
+            'christmas songs': base_songs,
+            'christmas songs official audio': audio_songs,
+            'christmas songs official video': video_songs,
+        }.get(query, [])
+
+    monkeypatch.setitem(sys.modules, 'search', types.SimpleNamespace(search_youtube=search_youtube))
+    status, _, body = post({'query': 'christmas songs'})
+    assert status == 200
+    data = json_body(body)
+    # Distinct single songs only: compilation filtered, duplicates across queries removed.
+    assert [r['videoId'] for r in data['results']] == ['abcdefghijk', 'cdefghijklm', 'efghijklmno']
+    assert [c[0] for c in calls] == ['christmas songs', 'christmas songs official audio', 'christmas songs official video']
+
+
+def test_supplemental_queries_stop_when_limit_filled(monkeypatch):
+    monkeypatch.setenv('RAPIDAPI_KEY', 'test-rapid-key')
+    calls = []
+
+    def search_youtube(query, limit=5):
+        calls.append((query, limit))
+        if query == 'christmas songs':
+            return [types.SimpleNamespace(id=f'song{i:07d}'[:11], title=f'Christmas Song {i}', uploader='Artist', duration=200, thumbnail='') for i in range(12)]
+        return [types.SimpleNamespace(id='zzzzzzzzzzz', title='Extra Song', uploader='Artist', duration=200, thumbnail='')]
+
+    monkeypatch.setitem(sys.modules, 'search', types.SimpleNamespace(search_youtube=search_youtube))
+    status, _, body = post({'query': 'christmas songs'})
+    assert status == 200
+    assert len(json_body(body)['results']) == 8
+    # Base query already had enough single songs: no supplemental provider calls.
+    assert calls == [('christmas songs', 20)]
+
+
+def test_supplemental_query_failure_keeps_primary_results(monkeypatch):
+    monkeypatch.setenv('RAPIDAPI_KEY', 'test-rapid-key')
+    calls = []
+
+    def search_youtube(query, limit=5):
+        calls.append(query)
+        if query == 'christmas songs':
+            return [types.SimpleNamespace(id='abcdefghijk', title='Wham! - Last Christmas (Official Video)', uploader='Wham!', duration=264, thumbnail='')]
+        raise RuntimeError('rate limited with secret')
+
+    monkeypatch.setitem(sys.modules, 'search', types.SimpleNamespace(search_youtube=search_youtube))
+    status, _, body = post({'query': 'christmas songs'})
+    assert status == 200
+    data = json_body(body)
+    assert [r['videoId'] for r in data['results']] == ['abcdefghijk']
+    # One supplemental failure stops further extra queries; no error leaks.
+    assert calls == ['christmas songs', 'christmas songs official audio']
+
+
+def test_supplemental_queries_skip_already_qualified_queries():
+    assert youtube_search._supplemental_queries('christmas songs') == ['christmas songs official audio', 'christmas songs official video']
+    assert youtube_search._supplemental_queries('christmas songs official audio') == []
+    assert youtube_search._supplemental_queries('last christmas lyrics') == []
+
+
+def test_official_search_filters_compilation_titles(monkeypatch):
+    monkeypatch.setenv('YOUTUBE_API_KEY', 'test-key')
+
+    def fake_urlopen(req, timeout=None):
+        return FakeResp({'items': [
+            {'id': {'videoId': 'abcdefghijk'}, 'snippet': {'title': 'Wham! - Last Christmas (Official Video)', 'channelTitle': 'Wham!'}},
+            {'id': {'videoId': 'bcdefghijkl'}, 'snippet': {'title': 'Top 100 Christmas Songs of All Time Playlist', 'channelTitle': 'Comp'}},
+            {'id': {'videoId': 'cdefghijklm'}, 'snippet': {'title': '2 Hours of Christmas Music', 'channelTitle': 'Comp'}},
+            {'id': {'videoId': 'defghijklmn'}, 'snippet': {'title': 'Mariah Carey - All I Want for Christmas Is You', 'channelTitle': 'Mariah Carey'}},
+        ]})
+
+    monkeypatch.setattr(youtube_search.urllib.request, 'urlopen', fake_urlopen)
+    status, _, body = post({'query': 'christmas songs'})
+    assert status == 200
+    assert [r['videoId'] for r in json_body(body)['results']] == ['abcdefghijk', 'defghijklmn']
+
+
+@pytest.mark.parametrize('title,duration,expected', [
+    ('Wham! - Last Christmas (Official Video)', 264, True),
+    ('Top 50 Christmas Songs of All Time', 300, False),
+    ('Top Christmas Songs', 300, False),
+    ('Christmas Songs Playlist', 300, False),
+    ('Non-Stop Arijit Singh Jukebox 2026', 300, False),
+    ('Arijit Singh Mashup 2025', 300, False),
+    ('Best Of Arijit Singh 2024', 300, False),
+    ('2 Hours of Christmas Music', 300, False),
+    ('A Very Long Single Song', 601, False),
+    ('A Very Long Single Song', 600, True),
+    ('Valid Song', None, True),
+])
+def test_is_single_song_filter(title, duration, expected):
+    assert youtube_search.is_single_song(title, duration) is expected
 
 
 def test_rapidapi_provider_error_is_sanitized(monkeypatch):

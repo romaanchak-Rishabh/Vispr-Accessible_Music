@@ -511,8 +511,9 @@ export function DjMode(): JSX.Element | null {
         return;
       }
 
-      // 2) Optional external discovery: server-side router picks YouTube search or Google search
-      //    (restricted to YouTube results) when the request asks for recent/seasonal/online songs.
+      // 2) Optional external discovery: server-side router picks YouTube search,
+      //    Google search (YouTube results), or Gemini Google Search grounding resolved to YouTube IDs
+      //    when the request asks for recent/seasonal/online songs. Only single-song results are accepted.
       let externalCandidates: DjPlanCandidate[] = [];
       if (intent.needsExternalSearch) {
         setYtSearchBusy(true);
@@ -817,7 +818,7 @@ export function DjMode(): JSX.Element | null {
                       <span className="dj-step">AI</span>
                       <div style={{ width: '100%' }}>
                         <h2>Plan with AI (optional)</h2>
-                        <p>Describe the set you want. Your local library and the repo-owned curated catalog are searched first. For recent, seasonal or online song requests, the agent picks a search tool (YouTube search, or Google official search restricted to YouTube results) when configured. It proposes tracks for review; nothing plays until you choose.</p>
+                        <p>Describe the set you want. Your local library and the repo-owned curated catalog are searched first. For recent, seasonal or online song requests, the agent picks a search tool (YouTube search, Google official search restricted to YouTube results, or Gemini Google Search grounding resolved to real YouTube IDs) when configured. Only individual songs are used (no hour-long compilations/playlists). It proposes tracks for review; nothing plays until you choose.</p>
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
@@ -835,7 +836,7 @@ export function DjMode(): JSX.Element | null {
                     </div>
                     {planIntent && (
                       <p className="dj-sub" style={{ marginTop: 8, opacity: 0.9 }}>
-                        Understanding: {planIntent.valid ? 'valid request' : 'invalid request'}{planIntent.constraints.language ? (' / ' + planIntent.constraints.language) : ''}{planIntent.constraints.mood ? (' / ' + planIntent.constraints.mood) : ''}{planIntent.constraints.energy ? (' / ' + planIntent.constraints.energy) : ''}{planIntent.constraints.target_minutes ? (' / ' + planIntent.constraints.target_minutes + ' min') : ''}{planIntent.needsExternalSearch ? ' / external song search enabled (agent picks YouTube or Google)' : ' / using local library/catalog candidates'}.
+                        Understanding: {planIntent.valid ? 'valid request' : 'invalid request'}{planIntent.constraints.language ? (' / ' + planIntent.constraints.language) : ''}{planIntent.constraints.mood ? (' / ' + planIntent.constraints.mood) : ''}{planIntent.constraints.energy ? (' / ' + planIntent.constraints.energy) : ''}{planIntent.constraints.target_minutes ? (' / ' + planIntent.constraints.target_minutes + ' min') : ''}{planIntent.needsExternalSearch ? ' / external song search enabled (agent picks YouTube, Google, or Gemini grounding)' : ' / using local library/catalog candidates'}.
                       </p>
                     )}
                     {ytSearchBusy && <p className="dj-sub" style={{ marginTop: 8 }}><SpinnerIcon size={14} /> Choosing a search tool and looking up matching songs...</p>}
@@ -849,7 +850,7 @@ export function DjMode(): JSX.Element | null {
                       <div className="dj-sub" style={{ marginTop: 10, display: 'grid', gap: 4 }}>
                         <div><strong>{planResult.source === 'gemini' ? 'AI plan (review before playing)' : 'Local fallback plan'}</strong> - {planResult.note}</div>
                         <div>Interpreted constraints: {planResult.constraints.language || 'any language'} / {planResult.constraints.mood || 'any mood'} / {planResult.constraints.energy || 'any energy'} / {planResult.constraints.familiarity || 'any familiarity'}{planResult.constraints.target_minutes ? (' / ' + planResult.constraints.target_minutes + ' min') : ''}</div>
-                        <div>{planResult.track_ids.length > 0 ? <>Eligible candidates only. Selected {planResult.track_ids.length} tracks. Press <strong>Apply plan</strong> to review; playback starts only when you press Start.</> : 'No playable candidates selected. For specific/new songs, configure YOUTUBE_API_KEY (official YouTube) or GOOGLE_API_KEY + GOOGLE_CSE_ID (official Google search), or import matching local tracks.'}</div>
+                        <div>{planResult.track_ids.length > 0 ? <>Eligible candidates only. Selected {planResult.track_ids.length} tracks. Press <strong>Apply plan</strong> to review; playback starts only when you press Start.</> : 'No playable candidates selected. For specific/new songs, configure YOUTUBE_API_KEY (official YouTube), RAPIDAPI_KEY (YouTube fallback), GEMINI_LLM_API_KEY (Gemini Google Search grounding), or GOOGLE_API_KEY + GOOGLE_CSE_ID (official Google search), or import matching local tracks.'}</div>
                       </div>
                     )}
                   </section>
