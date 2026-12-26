@@ -41,8 +41,8 @@ A portfolio-grade, offline-first music app (React + TypeScript + Vite PWA) that 
 - **Default/local engine:** deterministic scoring/sequencing uses mood/genre/language/era/energy, listening history, favorites, recency, exclusions/locks, and seed/context controls. No LLM.
 - **Optional semantic refinement (on-device):** TF.js Universal Sentence Encoder can rerank/refine in-browser when available.
 - **Optional "Plan with AI" (LLM step):** server-side Gemini planner (`/api/dj_plan`) selects/orders only eligible candidate IDs (local library + repo-owned curated catalog, plus opt-in external discovery results for recent/seasonal/new-song requests) and returns short evidence-based reasons. IDs/constraints are validated; deterministic fallback is used on timeout/error/invalid output. You review before playback.
-- **External song discovery (optional, tool router):** `POST /api/dj_discover` chooses between YouTube search (official Data API if `YOUTUBE_API_KEY`, else existing RapidAPI provider) and official Google search restricted to YouTube links (`GOOGLE_API_KEY` + `GOOGLE_CSE_ID`). Seasonal/specific requests go to YouTube; recent/trending/chart requests prefer Google when configured. An optional Gemini selector with a strict tool enum can make the choice; otherwise deterministic rules do. The UI shows the chosen tool, reason, provider source, and results as candidates only (nothing auto-plays); no key or listening history is sent to providers.
-- **Discovered songs become the playlist:** applying a plan converts each selected result into a curated-set track (`yt:<videoId>` song id + real `youtubeId`) using the existing reviewable set list and the existing YouTube embed playback path. Discovery candidates are ordered first so the 60-candidate planner cap never drops them. Newly discovered tracks have no handpicked in/out points yet, so they default to full-song playback.
+- **External song discovery (optional, tool router):** `POST /api/dj_discover` chooses among three tools: YouTube search (official Data API if `YOUTUBE_API_KEY`, else existing RapidAPI provider), official Google Programmable Search restricted to YouTube links (`GOOGLE_API_KEY` + `GOOGLE_CSE_ID`), or Gemini Google Search grounding (`GEMINI_LLM_API_KEY`) whose suggested individual songs are resolved to real YouTube video IDs through the YouTube search provider. Seasonal/specific requests prefer YouTube; recent/trending/chart requests prefer Gemini grounding when configured (then Google CSE, then YouTube), with automatic fallback while a provider is rate-limited. Only individual songs are accepted: compilations, jukeboxes, mashups, playlists, and videos over 10 minutes are filtered out server- and client-side; when a broad request like "christmas songs" returns mostly compilations, YouTube search adds supplemental "official audio"/"official video" query phrasings to still fill the candidate list with distinct single songs. An optional Gemini selector with a strict tool enum can make the choice; otherwise deterministic rules do. The UI shows the chosen tool, reason, provider source, and results as candidates only (nothing auto-plays); no key or listening history is sent to providers.
+- **Discovered songs become the playlist:** applying a plan converts each selected result into a curated-set track (`yt:<videoId>` song id + real `youtubeId`) using the existing reviewable set list and the existing YouTube embed playback path. Discovery candidates are ordered first so the 60-candidate planner cap never drops them. Newly discovered tracks have no handpicked in/out points yet, so they default to full-song playback. The repo-owned catalog itself excludes hour-long multi-song compilations/jukeboxes/playlists (>10 min or compilation-style titles), so every playlist entry is one song.
 - No hidden background/agentic playback. Existing deterministic DJ engine is not labeled as an AI agent.
 
 ### AI metadata import (Gemini)
@@ -64,7 +64,7 @@ A portfolio-grade, offline-first music app (React + TypeScript + Vite PWA) that 
 | Semantic recommendations/refinement | `src/lib/embeddings.ts`, `src/lib/recommender.ts`, `src/lib/djEngine.ts` | No Gemini key; model runs on-device (TF.js) | Deterministic heuristic fallback remains available |
 | DJ set selection (default) | `src/lib/djEngine.ts` | No network required | Local deterministic scoring + sequencing (not an AI agent) |
 | DJ planning (optional) | `api/dj_plan.py`, `src/lib/djPlanner.ts` | Gemini key required for AI mode; fallback works without key | LLM selects/orders only provided candidate IDs; strict schema + validation + fallback |
-| DJ song discovery (optional) | `api/dj_discover.py`, `api/youtube_search.py`, `src/lib/djDiscover.ts` | `GOOGLE_API_KEY` + `GOOGLE_CSE_ID` for Google search; `YOUTUBE_API_KEY` (official) or `RAPIDAPI_KEY` (existing provider) for YouTube search | Tool router picks YouTube vs Google; strict tool enum if LLM selector is used, deterministic rules otherwise; results are candidates only |
+| DJ song discovery (optional) | `api/dj_discover.py`, `api/youtube_search.py`, `src/lib/djDiscover.ts`, `src/lib/youtubeSearch.ts` | `GEMINI_LLM_API_KEY` for Gemini Google Search grounding; `GOOGLE_API_KEY` + `GOOGLE_CSE_ID` for Google Programmable Search; `YOUTUBE_API_KEY` (official) or `RAPIDAPI_KEY` (existing provider) for YouTube search / ID resolution | Tool router picks YouTube vs Google CSE vs Gemini grounding; strict tool enum if LLM selector is used, deterministic rules otherwise; single-song filter drops compilations/jukeboxes/plays; results are candidates only |
 
 Detailed docs:
 - [DJ planner / agent boundary, privacy, external-search decision](docs/DJ-AGENT.md)
@@ -84,7 +84,7 @@ Browser (React + Zustand + Vite PWA)
   +--> Vercel Python API (same origin)
         |- /api/gemini   : Gemini metadata extraction (hardened)
         |- /api/dj_plan  : constrained DJ planner (optional LLM, validated/fallback)
-        |- /api/dj_discover : song discovery tool router (YouTube search / Google search -> YouTube links)
+        |- /api/dj_discover : song discovery tool router (YouTube search / Google CSE / Gemini grounding -> single-song YouTube IDs)
         |- /api/youtube_search : direct YouTube search endpoint (optional)
         |- /api/notify   : Telegram daily digest (server token only)
         |- /api/*yt-dlp* : import/download bridge endpoints (optional/self-hosted supported)
@@ -92,7 +92,7 @@ Browser (React + Zustand + Vite PWA)
 
 ## Engineering highlights (verified)
 
-- **Tests (local):** 11 Vitest files / 110 tests passing; 6 pytest files / 245 tests passing (`npm run test:unit`, `npm run test:api`).
+- **Tests (local):** 11 Vitest files / 112 tests passing; 6 pytest files / 271 tests passing (`npm run test:unit`, `npm run test:api`).
 - **E2E:** Playwright smoke + analytics specs (`tests/e2e`) covering demo-library load/play, DJ open (no “AI DJ” text), Now Playing/queue, settings/privacy, analytics opt-out persistence.
 - **CI:** GitHub Actions workflow (`.github/workflows/ci.yml`) runs typecheck, unit tests, build, Playwright E2E, Python API tests, and eval.
 - **AI eval (committed, small proxy):** `docs/eval-results.json` over 40 labeled queries / 8 demo tracks (deterministic offline proxy; not real-model quality evidence).
@@ -151,11 +151,11 @@ See [.env.example](.env.example). Common ones:
 |---|---|---|
 | `VITE_POSTHOG_KEY` | frontend build | Enables anonymous analytics when set (leave empty for no-op) |
 | `VITE_POSTHOG_HOST` | Vite dev proxy | Optional PostHog host (default US cloud) |
-| `GEMINI_LLM_API_KEY` | server (`/api/gemini`, `/api/dj_plan`, optional `/api/dj_discover` selector) | Gemini metadata/planner/tool-selector key (server-only) |
+| `GEMINI_LLM_API_KEY` | server (`/api/gemini`, `/api/dj_plan`, optional `/api/dj_discover` selector + Gemini grounding) | Gemini metadata/planner/tool-selector/Google-Search-grounding key (server-only) |
 | `GEMINI_MAX_OUTPUT_TOKENS` / `GEMINI_RATE_LIMIT` / `GEMINI_CACHE_*` | server (`/api/gemini`, `/api/dj_plan`) | Cost/abuse controls |
 | `YOUTUBE_API_KEY` | server (`/api/youtube_search`) | Optional official YouTube Data API v3 key for opt-in recent/new-song search (server-only; enforces published-date recency) |
 | `RAPIDAPI_KEY` | server (`/api/search_v2`, `/api/youtube_search` fallback) | Existing RapidAPI search provider key; also used as DJ YouTube search fallback when no official key is set |
-| `GOOGLE_API_KEY` / `GOOGLE_CSE_ID` | server (`/api/dj_discover`) | Optional official Google Programmable Search JSON API key + Custom Search Engine ID (web search restricted to YouTube links); used for recent/trending discovery |
+| `GOOGLE_API_KEY` / `GOOGLE_CSE_ID` | server (`/api/dj_discover`) | Optional alternative official Google Programmable Search JSON API key + Custom Search Engine ID (web search restricted to YouTube links); used for recent/trending discovery when Gemini grounding is not chosen/configured |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | server (`/api/notify`) | Daily digest delivery (server-only) |
 | `ALLOWED_ORIGINS` | server | CORS allowlist for API endpoints |
 
