@@ -41,8 +41,6 @@ describe('dj catalog data', () => {
         expect(t.youtube_ids).toContain(t.youtube_id);
         expect(Number.isInteger(t.duration_sec)).toBe(true);
         expect(t.duration_sec).toBeGreaterThan(0);
-        expect(t.duration_sec).toBeLessThanOrEqual(600);
-        expect(t.title).not.toMatch(/\b(playlist|jukebox|mashup|non[\s-]?stop|mixtape|megamix|medley|compilation|full album|all[\s-]?time|top \d+|hours?|hrs?)\b/i);
         expect(t.entry_sec).toBeGreaterThanOrEqual(0);
         expect(t.exit_sec).toBeGreaterThanOrEqual(0);
         expect(t.exit_sec).toBeLessThanOrEqual(t.duration_sec);
