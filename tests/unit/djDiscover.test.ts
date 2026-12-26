@@ -66,7 +66,10 @@ describe('discoverSongs client', () => {
         { videoId: 'abcdefghijk', title: 'Wham! - Last Christmas', artist: 'Wham!' },
         { videoId: 'bcdefghijkl', title: 'Top 50 Christmas Songs of All Time', artist: 'Comp' },
         { videoId: 'cdefghijklm', title: '2 Hours of Christmas Music', artist: 'Comp' },
+        { videoId: 'efghijklmno', title: 'Happy New Year 2027 Wishes | Greeting Video', artist: 'Wishes' },
         { videoId: 'defghijklmn', title: 'Mariah Carey - All I Want for Christmas Is You', artist: 'Mariah Carey' },
+        { videoId: 'fghijklmnop', title: 'Wham! - Last Christmas (Official Video)', artist: 'Wham!' },
+        { videoId: 'ghijklmnopq', title: 'Christmas Songs Playlist', artist: 'Comp' },
       ],
     }));
     const out = await discoverSongs('christmas songs');
@@ -74,7 +77,14 @@ describe('discoverSongs client', () => {
     expect(out.toolPlanned).toBe('gemini_search');
     expect(out.toolUsed).toBe('gemini_search');
     expect(out.source).toBe('gemini_google_search');
-    expect(out.results.map((r) => r.videoId)).toEqual(['abcdefghijk', 'defghijklmn']);
+    // Hard markers are dropped client-side; soft titles have no client-side duration,
+    // so the server decides them with duration corroboration.
+    expect(out.results.map((r) => r.videoId)).toEqual([
+      'abcdefghijk',
+      'defghijklmn',
+      'fghijklmnop',
+      'ghijklmnopq',
+    ]);
   });
 
   it('normalizes unknown tool names and keeps the server error message', async () => {
@@ -137,11 +147,15 @@ describe('discoverSongs client', () => {
     const { isSingleSongTitle } = await import('../../src/lib/youtubeSearch');
     expect(isSingleSongTitle('Wham! - Last Christmas (Official Video)')).toBe(true);
     expect(isSingleSongTitle('Mariah Carey - All I Want for Christmas Is You')).toBe(true);
+    expect(isSingleSongTitle('Hanuman Chalisa')).toBe(true);
     expect(isSingleSongTitle('Top 50 Christmas Songs of All Time')).toBe(false);
-    expect(isSingleSongTitle('Christmas Songs Playlist')).toBe(false);
     expect(isSingleSongTitle('Non-Stop Arijit Singh Jukebox 2026')).toBe(false);
     expect(isSingleSongTitle('Arijit Singh Mashup 2025')).toBe(false);
-    expect(isSingleSongTitle('Best Of Arijit Singh 2024')).toBe(false);
     expect(isSingleSongTitle('2 Hours of Christmas Music')).toBe(false);
+    expect(isSingleSongTitle('Happy New Year 2027 Wishes | Greeting Video')).toBe(false);
+    // Soft cues need server-side duration corroboration, so the browser keeps them.
+    expect(isSingleSongTitle('Christmas Songs Playlist')).toBe(true);
+    expect(isSingleSongTitle('Best Of Arijit Singh 2024')).toBe(true);
+    expect(isSingleSongTitle('Drake - Nonstop')).toBe(true);
   });
 });

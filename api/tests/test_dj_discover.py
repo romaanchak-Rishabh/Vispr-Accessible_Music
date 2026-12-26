@@ -278,6 +278,174 @@ def test_query_truncated_and_recency_validated(monkeypatch):
     assert calls[0][3] == 8  # clamped to MAX_RESULTS
 
 
+# ── Language mix query planning ──────────────────────────────────────────────
+
+
+def test_parse_language_preferences_weights():
+    assert dj_discover._parse_language_preferences('new year songs, mostly english but few hindi') == [
+        ('english', 3),
+        ('hindi', 1),
+    ]
+    assert dj_discover._parse_language_preferences('new year songs, mostly hindi with few english') == [
+        ('hindi', 3),
+        ('english', 1),
+    ]
+    assert dj_discover._parse_language_preferences('english and hindi party songs') == [
+        ('english', 2),
+        ('hindi', 2),
+    ]
+    assert dj_discover._parse_language_preferences('hindi party songs') == [('hindi', 2)]
+    assert dj_discover._parse_language_preferences('') == []
+    assert dj_discover._parse_language_preferences('', 'hindi party songs') == [('hindi', 2)]
+
+
+def test_clean_search_phrase_removes_language_mix_but_keeps_topic():
+    assert dj_discover._clean_search_phrase('new year songs, mostly english but few hindi') == 'new year songs'
+    assert dj_discover._clean_search_phrase('plan a hindi party 30 minutes') == 'plan a party 30 minutes'
+    assert dj_discover._clean_search_phrase('christmas songs in english') == 'christmas songs'
+    assert dj_discover._clean_search_phrase('hindi') == ''
+
+
+def test_build_query_variants_language_mix_and_new_year_alias():
+    assert dj_discover._build_query_variants('new year songs', [('english', 3), ('hindi', 1)]) == [
+        ('english', 'new year songs english', 3),
+        ('hindi', 'naya saal songs', 1),
+    ]
+    assert dj_discover._build_query_variants('new year song', [('hindi', 2)]) == [('hindi', 'naya saal song', 2)]
+    assert dj_discover._build_query_variants('christmas songs', [('hindi', 2)]) == [('hindi', 'christmas songs hindi', 2)]
+    assert dj_discover._build_query_variants('songs', [('english', 2), ('hindi', 1)]) == [
+        ('english', 'english songs', 2),
+        ('hindi', 'hindi songs', 1),
+    ]
+    assert dj_discover._build_query_variants('party songs', []) == [('', 'party songs', 1)]
+
+
+def test_allocate_language_counts_proportional_with_presence():
+    assert dj_discover._allocate_language_counts([3, 1], 8) == [6, 2]
+    assert dj_discover._allocate_language_counts([2, 2], 8) == [4, 4]
+    assert dj_discover._allocate_language_counts([3, 1], 2) == [1, 1]
+    assert dj_discover._allocate_language_counts([1, 1, 1], 8) == [3, 3, 2]
+
+
+def test_mix_language_results_dedupes_and_backfills():
+    merged = dj_discover._mix_language_results([
+        ('english', 3, [{'videoId': 'aaaaaaaaaaa'}, {'videoId': 'bbbbbbbbbbb'}]),
+        ('hindi', 1, [{'videoId': 'aaaaaaaaaaa'}, {'videoId': 'ccccccccccc'}, {'videoId': 'ddddddddddd'}]),
+    ], 3)
+    assert [r['videoId'] for r in merged] == ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc']
+
+
+def test_language_mix_request_searches_each_language_and_merges_mostly_primary(monkeypatch):
+    calls = []
+
+    def stub(query, recency, max_results):
+        calls.append((query, recency, max_results))
+        if query == 'new year songs english':
+            return 200, {
+                'results': [
+                    {'videoId': f'en{i:09d}', 'title': f'English New Year Song {i}', 'artist': 'Artist',
+                     'publishedAt': '', 'thumbnailUrl': '', 'source': 'youtube'}
+                    for i in range(8)
+                ],
+                'source': 'rapidapi_youtube_search',
+            }
+        if query == 'naya saal songs':
+            return 200, {
+                'results': [
+                    {'videoId': f'hi{i:09d}', 'title': f'Naya Saal Song {i}', 'artist': 'Kalakar',
+                     'publishedAt': '', 'thumbnailUrl': '', 'source': 'youtube'}
+                    for i in range(8)
+                ],
+                'source': 'rapidapi_youtube_search',
+            }
+        return 200, {'results': [], 'source': 'rapidapi_youtube_search'}
+
+    monkeypatch.setattr(dj_discover, '_run_youtube_search', stub)
+    status, _, body = post({
+        'query': 'new year songs',
+        'request': 'new year songs, mostly english but few hindi',
+        'limit': 8,
+    })
+    assert status == 200
+    data = json_body(body)
+    assert data['tool_used'] == 'youtube_search'
+    assert [c[0] for c in calls] == ['new year songs english', 'naya saal songs']
+    assert calls[0][1] is None
+    assert calls[0][2] == 8
+    assert [r['videoId'][:2] for r in data['results']] == ['en'] * 6 + ['hi'] * 2
+    assert 'new year songs english' in data['query'] and 'naya saal songs' in data['query']
+
+
+def test_language_mix_backfills_when_primary_language_has_few_results(monkeypatch):
+    def stub(query, recency, max_results):
+        if query == 'new year songs english':
+            return 200, {
+                'results': [
+                    {'videoId': f'en{i:09d}', 'title': f'English New Year Song {i}', 'artist': 'Artist',
+                     'publishedAt': '', 'thumbnailUrl': '', 'source': 'youtube'}
+                    for i in range(2)
+                ],
+                'source': 'rapidapi_youtube_search',
+            }
+        return 200, {
+            'results': [
+                {'videoId': f'hi{i:09d}', 'title': f'Naya Saal Song {i}', 'artist': 'Kalakar',
+                 'publishedAt': '', 'thumbnailUrl': '', 'source': 'youtube'}
+                for i in range(8)
+            ],
+            'source': 'rapidapi_youtube_search',
+        }
+
+    monkeypatch.setattr(dj_discover, '_run_youtube_search', stub)
+    status, _, body = post({
+        'query': 'new year songs',
+        'request': 'new year songs, mostly english but few hindi',
+        'limit': 8,
+    })
+    assert status == 200
+    ids = [r['videoId'][:2] for r in json_body(body)['results']]
+    assert ids == ['en'] * 2 + ['hi'] * 6
+
+
+def test_language_mix_partial_provider_failure_keeps_working_language(monkeypatch):
+    calls = []
+
+    def stub(query, recency, max_results):
+        calls.append(query)
+        if query == 'new year songs english':
+            return 502, {'error': 'YouTube search is unavailable.'}
+        return 200, {
+            'results': [
+                {'videoId': 'hi000000001', 'title': 'Naya Saal Song', 'artist': 'Kalakar',
+                 'publishedAt': '', 'thumbnailUrl': '', 'source': 'youtube'},
+            ],
+            'source': 'rapidapi_youtube_search',
+        }
+
+    monkeypatch.setattr(dj_discover, '_run_youtube_search', stub)
+    status, _, body = post({
+        'query': 'new year songs',
+        'request': 'new year songs, mostly english but few hindi',
+    })
+    assert status == 200
+    assert calls == ['new year songs english', 'naya saal songs']
+    assert json_body(body)['results'][0]['videoId'] == 'hi000000001'
+
+
+def test_language_mix_all_provider_failures_return_error(monkeypatch):
+    monkeypatch.setattr(
+        dj_discover,
+        '_run_youtube_search',
+        lambda query, recency, max_results: (502, {'error': 'YouTube search is unavailable.'}),
+    )
+    status, _, body = post({
+        'query': 'new year songs',
+        'request': 'new year songs, mostly english but few hindi',
+    })
+    assert status == 502
+    assert 'unavailable' in json_body(body)['error'].lower()
+
+
 # ── Google provider parsing ──────────────────────────────────────────────────
 
 

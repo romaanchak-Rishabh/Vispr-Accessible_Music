@@ -9,35 +9,39 @@
 
 const SEARCH_TIMEOUT_MS = 15_000;
 
-// Server-side filtering is authoritative; mirror it in the client so a
-// multi-song compilation/playlist/jukebox video can never become one track.
-const COMPILATION_TITLE_RE = new RegExp(
+// Server-side filtering is authoritative. The browser has no video duration,
+// so it only mirrors hard multi-song title cues; "soft" cues (playlist,
+// non-stop, best of, hits, songs, mix, collection, continuous) stay here and
+// are judged server-side with duration as corroboration. Duration alone never
+// marks a song as a compilation, so long songs like Hanuman Chalisa are kept.
+const HARD_COMPILATION_TITLE_RE = new RegExp(
   [
     '\\btop\\s+\\d+\\b',
-    "\\btop\\s+(?:[\\w'&-]+\\s+){0,3}songs?\\b",
-    '\\bplaylist\\b',
+    "\\btop\\s+(?:[\\w'&-]+\\s+){0,3}songs\\b",
     '\\bjukebox\\b',
-    '\\bnon[\\s-]?stop\\b',
     '\\bmashups?\\b',
     '\\bmixtape\\b',
     '\\bmegamix\\b',
     '\\bmedley\\b',
-    '\\bcompilation\\b',
+    '\\bcompilations?\\b',
     '\\bfull\\s+album\\b',
-    '\\ball[\\s-]?time\\b',
-    '\\bbest\\s+of\\b',
-    '\\b\\d+(?:\\.\\d+)?\\s*(?:hours?|hrs?)\\b',
     "\\b(?:best|greatest)\\s+(?:[\\w'&-]+\\s+){0,3}songs\\b",
+    '\\b\\d+(?:\\.\\d+)?\\s*(?:hours?|hrs?)\\b',
     '\\b(?:songs?|music)\\s+(?:19|20)\\d{2}\\b',
-    '\\bcollection\\b',
-    '\\b\\d+\\s+songs?\\b',
-    '\\bcontinuous\\b',
+    "\\b\\d+\\s+(?:[\\w'&-]+\\s+){0,3}songs\\b",
+    '\\ball[\\s-]?time\\s+(?:greatest|best|hits|classics|favourites|favorites|songs)\\b',
+    '\\bwishes\\b',
+    '\\bgreeting(?:s)?\\s+video\\b',
+    '\\b(?:celebration|countdown|status|whatsapp)\\s+video\\b',
+    '\\bcountdown\\s+with\\s+music\\b',
+    '\\bwhatsapp\\s+status\\b',
+    '\\bvoice\\s+over\\b',
   ].join('|'),
   'i',
 );
 
 export function isSingleSongTitle(title: string): boolean {
-  return title.trim().length > 0 && !COMPILATION_TITLE_RE.test(title);
+  return title.trim().length > 0 && !HARD_COMPILATION_TITLE_RE.test(title);
 }
 
 export async function searchYouTubeOfficial(query: string, opts?: { recency?: 'week' | 'month' }): Promise<{ results: YouTubeSearchResult[]; error: string | null }> {

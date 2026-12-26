@@ -19,12 +19,28 @@ describe('parseDjIntent', () => {
     expect(r.constraints.target_minutes).toBe(30);
   });
 
+  it('parses language mix requests by weight and keeps songs in the search query', () => {
+    const mix = parseDjIntent('new year songs, mostly english but few hindi');
+    expect(mix.valid).toBe(true);
+    expect(mix.needsExternalSearch).toBe(true);
+    expect(mix.searchQuery).toBe('new year songs');
+    expect(mix.constraints.language).toBe('english');
+
+    const hindiMix = parseDjIntent('new year songs, mostly hindi with few english');
+    expect(hindiMix.constraints.language).toBe('hindi');
+    expect(hindiMix.searchQuery).toBe('new year songs');
+
+    const single = parseDjIntent('plan a hindi new year song for me');
+    expect(single.searchQuery).toBe('new year song');
+    expect(single.constraints.language).toBe('hindi');
+  });
+
   it('marks christmas/new requests for external YouTube search', () => {
     const r = parseDjIntent('christmas songs');
     expect(r.valid).toBe(true);
     expect(r.needsExternalSearch).toBe(true);
     expect(r.constraints.language?.toLowerCase()).toBe('english');
-    expect(r.searchQuery.toLowerCase()).toContain('christmas');
+    expect(r.searchQuery.toLowerCase()).toBe('christmas songs');
   });
 
   it('marks recent-week requests for external search', () => {

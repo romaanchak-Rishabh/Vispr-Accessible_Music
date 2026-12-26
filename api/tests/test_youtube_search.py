@@ -186,7 +186,7 @@ def test_rapidapi_fallback_used_when_no_official_key(monkeypatch):
     monkeypatch.setenv('RAPIDAPI_KEY', 'test-rapid-key')
     calls = []
     monkeypatch.setitem(sys.modules, 'search', _fake_search_module(calls))
-    status, _, body = post({'query': 'christmas songs', 'recency': 'week'})
+    status, _, body = post({'query': 'party songs', 'recency': 'week'})
     assert status == 200
     data = json_body(body)
     assert data['source'] == 'rapidapi_youtube_search'
@@ -210,9 +210,9 @@ def test_rapidapi_fallback_used_when_no_official_key(monkeypatch):
     ]
     # Fewer than 8 single songs: supplemental official audio/video queries run and add no new IDs.
     assert calls == [
-        ('christmas songs', 20),
-        ('christmas songs official audio', 20),
-        ('christmas songs official video', 20),
+        ('party songs', 20),
+        ('party songs official audio', 20),
+        ('party songs official video', 20),
     ]
 
 
@@ -226,13 +226,13 @@ def test_official_failure_falls_back_to_rapidapi(monkeypatch):
         raise urllib.error.HTTPError(req.full_url, 403, 'Forbidden', {}, None)
 
     monkeypatch.setattr(youtube_search.urllib.request, 'urlopen', fake_urlopen)
-    status, _, body = post({'query': 'christmas songs'})
+    status, _, body = post({'query': 'party songs'})
     assert status == 200
     assert json_body(body)['source'] == 'rapidapi_youtube_search'
     assert calls
 
 
-def test_rapidapi_fallback_filters_compilations_and_long_videos(monkeypatch):
+def test_rapidapi_fallback_filters_compilations_but_keeps_long_clean_songs(monkeypatch):
     monkeypatch.setenv('RAPIDAPI_KEY', 'test-rapid-key')
     calls = []
     def search_youtube(query, limit=5):
@@ -240,19 +240,23 @@ def test_rapidapi_fallback_filters_compilations_and_long_videos(monkeypatch):
         return [
             types.SimpleNamespace(id='abcdefghijk', title='Wham! - Last Christmas (Official Video)', uploader='Wham!', duration=264, thumbnail=''),
             types.SimpleNamespace(id='bcdefghijkl', title='Top 50 Christmas Songs of All Time', uploader='Comp', duration=300, thumbnail=''),
-            types.SimpleNamespace(id='cdefghijklm', title='Christmas Jukebox', uploader='Comp', duration=0, thumbnail=''),
-            types.SimpleNamespace(id='defghijklmn', title='A Very Long Single Song', uploader='Band', duration=601, thumbnail=''),
-            types.SimpleNamespace(id='efghijklmno', title='Mariah Carey - All I Want for Christmas Is You', uploader='Mariah Carey', duration=241, thumbnail=''),
+            types.SimpleNamespace(id='cdefghijklm', title='Christmas Jukebox', uploader='Comp', duration=300, thumbnail=''),
+            types.SimpleNamespace(id='defghijklmn', title='Hanuman Chalisa', uploader='Devotional', duration=3600, thumbnail=''),
+            types.SimpleNamespace(id='efghijklmno', title='Best Of Arijit Singh 2024', uploader='Comp', duration=3705, thumbnail=''),
+            types.SimpleNamespace(id='fghijklmnop', title='Drake - Nonstop', uploader='Drake', duration=224, thumbnail=''),
+            types.SimpleNamespace(id='ghijklmnopq', title='Mariah Carey - All I Want for Christmas Is You', uploader='Mariah Carey', duration=241, thumbnail=''),
         ]
     monkeypatch.setitem(sys.modules, 'search', types.SimpleNamespace(search_youtube=search_youtube))
-    status, _, body = post({'query': 'christmas songs'})
+    status, _, body = post({'query': 'party songs'})
     assert status == 200
     data = json_body(body)
-    assert [r['videoId'] for r in data['results']] == ['abcdefghijk', 'efghijklmno']
+    # Hard compilation cues (top-N, jukebox) and soft cue + long duration (Best Of, 3705s) are dropped.
+    # The 60-minute Hanuman Chalisa (clean title), short "Nonstop" song, and normal singles are kept.
+    assert [r['videoId'] for r in data['results']] == ['abcdefghijk', 'defghijklmn', 'fghijklmnop', 'ghijklmnopq']
     assert calls == [
-        ('christmas songs', 20),
-        ('christmas songs official audio', 20),
-        ('christmas songs official video', 20),
+        ('party songs', 20),
+        ('party songs official audio', 20),
+        ('party songs official video', 20),
     ]
 
 
@@ -350,21 +354,174 @@ def test_official_search_filters_compilation_titles(monkeypatch):
     assert [r['videoId'] for r in json_body(body)['results']] == ['abcdefghijk', 'defghijklmn']
 
 
+def test_official_search_soft_cues_use_video_durations(monkeypatch):
+    monkeypatch.setenv('YOUTUBE_API_KEY', 'test-key')
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)
+        calls.append((req.full_url, params))
+        if 'youtube/v3/videos' in req.full_url:
+            assert params['part'] == ['contentDetails']
+            assert params['key'] == ['test-key']
+            return FakeResp({'items': [
+                {'id': 'bbbbbbbbbbb', 'contentDetails': {'duration': 'PT61M45S'}},  # Best Of Arijit Singh 2024
+                {'id': 'ccccccccccc', 'contentDetails': {'duration': 'PT3M44S'}},   # Drake - Nonstop
+                {'id': 'ddddddddddd', 'contentDetails': {'duration': 'PT4M16S'}},   # Foo Fighters - Best of You
+            ]})
+        return FakeResp({'items': [
+            {'id': {'videoId': 'aaaaaaaaaaa'}, 'snippet': {'title': 'Hanuman Chalisa', 'channelTitle': 'Devotional'}},
+            {'id': {'videoId': 'bbbbbbbbbbb'}, 'snippet': {'title': 'Best Of Arijit Singh 2024', 'channelTitle': 'Comp'}},
+            {'id': {'videoId': 'ccccccccccc'}, 'snippet': {'title': 'Drake - Nonstop', 'channelTitle': 'Drake'}},
+            {'id': {'videoId': 'ddddddddddd'}, 'snippet': {'title': 'Foo Fighters - Best of You', 'channelTitle': 'Foo Fighters'}},
+        ]})
+
+    monkeypatch.setattr(youtube_search.urllib.request, 'urlopen', fake_urlopen)
+    # Query already contains a qualifier ("official") so no supplemental queries run.
+    status, _, body = post({'query': 'party songs official'})
+    assert status == 200
+    assert [r['videoId'] for r in json_body(body)['results']] == ['aaaaaaaaaaa', 'ccccccccccc', 'ddddddddddd']
+    # Only soft-cue candidates need a duration lookup; the clean long song is never looked up or rejected.
+    video_calls = [p for url, p in calls if 'youtube/v3/videos' in url]
+    assert len(video_calls) == 1
+    assert set(video_calls[0]['id'][0].split(',')) == {'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd'}
+    assert sum(1 for url, _ in calls if 'youtube/v3/search' in url) == 1
+
+
+def test_official_search_duration_lookup_failure_fails_open(monkeypatch):
+    monkeypatch.setenv('YOUTUBE_API_KEY', 'test-key')
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        if 'youtube/v3/videos' in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 500, 'error', {}, None)
+        return FakeResp({'items': [
+            {'id': {'videoId': 'bbbbbbbbbbb'}, 'snippet': {'title': 'Best Of Arijit Singh 2024', 'channelTitle': 'Comp'}},
+            {'id': {'videoId': 'aaaaaaaaaaa'}, 'snippet': {'title': 'Hanuman Chalisa', 'channelTitle': 'Devotional'}},
+        ]})
+
+    monkeypatch.setattr(youtube_search.urllib.request, 'urlopen', fake_urlopen)
+    status, _, body = post({'query': 'party songs official'})
+    assert status == 200
+    # Unknown duration: soft cue alone never rejects a track, so both stay.
+    assert [r['videoId'] for r in json_body(body)['results']] == ['bbbbbbbbbbb', 'aaaaaaaaaaa']
+    assert len(calls) == 2
+
+
 @pytest.mark.parametrize('title,duration,expected', [
     ('Wham! - Last Christmas (Official Video)', 264, True),
+    # Long single songs are kept: duration alone is never proof of a compilation.
+    ('Hanuman Chalisa', 3600, True),
+    ('Shree Hanuman Chalisa (Lyrics)', 612, True),
+    ('A Very Long Single Song', 601, True),
+    ('A Very Long Single Song', 3600, True),
+    ('Echoes - Pink Floyd', 1400, True),
+    # Soft cues alone are not proof; they reject only when duration corroborates long-form.
+    ('Drake - Nonstop', 224, True),
+    ('Foo Fighters - Best of You', 256, True),
+    ('Taylor Swift - Hits Different', 217, True),
+    ('Best Of Arijit Singh 2024', None, True),
+    ('Best Of Arijit Singh 2024', 300, True),
+    ('Best Of Arijit Singh 2024', 3705, False),
+    ('Christmas Pop Hits 2027', 1899, False),
+    ('Christmas Songs Playlist', 1500, False),
+    ('Ariana Grande, Mariah Carey, Justin Bieber, Christmas Songs', 1629, False),
+    ('Happy New Year 2027 ? ABBA Happy New Year Remix 2027 | Best New Year Party Music 4K', 5330, False),
+    ('Best New Year Party Music 4K', 300, True),
+    # Non-song greeting/status uploads are rejected even when short.
+    ('Happy New Year 2027 Wishes | Beautiful New Year Song & Music | Premium Greeting Video | Welcome', 68, False),
+    ('Happy New Year 2027 Countdown with Music & Voice Over Wishes', 40, False),
+    # Hard multi-song wording is rejected regardless of duration.
     ('Top 50 Christmas Songs of All Time', 300, False),
     ('Top Christmas Songs', 300, False),
-    ('Christmas Songs Playlist', 300, False),
     ('Non-Stop Arijit Singh Jukebox 2026', 300, False),
+    ('Nonstop Jukebox', 300, False),
     ('Arijit Singh Mashup 2025', 300, False),
-    ('Best Of Arijit Singh 2024', 300, False),
     ('2 Hours of Christmas Music', 300, False),
-    ('A Very Long Single Song', 601, False),
-    ('A Very Long Single Song', 600, True),
+    ('Best Christmas Songs 2026', 300, False),
+    ('100 Classic Christmas Songs & Hymns', 300, False),
+    ('All Time Greatest Hits', 300, False),
+    ('All Time Low - Monsters', 200, True),
     ('Valid Song', None, True),
 ])
 def test_is_single_song_filter(title, duration, expected):
     assert youtube_search.is_single_song(title, duration) is expected
+
+
+def test_title_only_filter_uses_hard_cues_not_soft_ones():
+    # Without duration (e.g. Google CSE / client mirrors) only explicit multi-song wording is rejected.
+    assert youtube_search.is_single_song_title('Hanuman Chalisa') is True
+    assert youtube_search.is_single_song_title('Foo Fighters - Best of You') is True
+    assert youtube_search.is_single_song_title('Best Of Arijit Singh 2024') is True
+    assert youtube_search.is_single_song_title('Drake - Nonstop') is True
+    assert youtube_search.is_single_song_title('Top 50 Christmas Songs of All Time') is False
+    assert youtube_search.is_single_song_title('Arijit Singh Mashup 2025') is False
+    assert youtube_search.is_single_song_title('Happy New Year 2027 Wishes | Greeting Video') is False
+
+
+@pytest.mark.parametrize('raw,expected', [
+    ('PT3M28S', 208),
+    ('PT1H2M3S', 3723),
+    ('PT61M45S', 3705),
+    ('P1DT2H', 93600),
+    ('PT45S', 45),
+    ('PT1H', 3600),
+    ('PT', None),
+    ('P', None),
+    ('', None),
+    ('not-a-duration', None),
+    (None, None),
+])
+def test_parse_iso8601_duration(raw, expected):
+    assert youtube_search._parse_iso8601_duration(raw) == expected
+
+
+def test_theme_relevance_guard_keeps_seasonal_songs_and_drops_unrelated_vibes(monkeypatch):
+    # New Year requests (English and localized Hindi variants) only accept on-topic titles.
+    assert youtube_search.matches_requested_theme('ABBA - Happy New Year', 'new year songs english') is True
+    assert youtube_search.matches_requested_theme('Auld Lang Syne', 'new year songs english') is True
+    assert youtube_search.matches_requested_theme('KD DESIROCK - Nayaa Saal Mubaarak', 'naya saal songs') is True
+    assert youtube_search.matches_requested_theme('Pharrell Williams - Happy (Official Video)', 'new year party songs english') is False
+    assert youtube_search.matches_requested_theme('Little Mix - No More Sad Songs', 'new year party songs english') is False
+    # Christmas requests likewise; non-seasonal queries keep any individual song.
+    assert youtube_search.matches_requested_theme('Wham! - Last Christmas', 'christmas songs hindi') is True
+    assert youtube_search.matches_requested_theme('Pharrell Williams - Happy', 'party songs') is True
+    assert youtube_search.matches_requested_theme('Random Track', 'chill playlist') is True
+
+    def song(vid, title, artist='Artist'):
+        return {'videoId': vid, 'title': title, 'artist': artist, 'source': 'youtube'}
+
+    provider_calls = []
+
+    def fake_rapidapi(query, max_results=5):
+        provider_calls.append(query)
+        return 200, {'results': [
+            song('aaaaaaaaaaa', 'ABBA - Happy New Year'),
+            song('bbbbbbbbbbb', 'Pharrell Williams - Happy (Official Video)', 'Pharrell Williams'),
+            song('ccccccccccc', 'Auld Lang Syne'),
+            song('ddddddddddd', 'Cake & Melodies - Happy New Year 2027'),
+            song('eeeeeeeeeee', 'Little Mix - No More Sad Songs', 'Little Mix'),
+        ], 'source': 'rapidapi_youtube_search'}
+
+    monkeypatch.delenv('YOUTUBE_API_KEY', raising=False)
+    monkeypatch.delenv('YOUTUBE_DATA_API_KEY', raising=False)
+    monkeypatch.setattr(youtube_search, '_search_rapidapi', fake_rapidapi)
+    status, obj = youtube_search._search('new year party songs english', max_results=3)
+    assert status == 200
+    assert [r['videoId'] for r in obj['results']] == ['aaaaaaaaaaa', 'ccccccccccc', 'ddddddddddd']
+    assert provider_calls == ['new year party songs english']
+
+    # Localized Hindi variant query gets the same New Year theme guard.
+    provider_calls.clear()
+    status, obj = youtube_search._search('naya saal songs', max_results=2)
+    assert status == 200
+    assert [r['videoId'] for r in obj['results']] == ['aaaaaaaaaaa', 'ccccccccccc']
+
+    # Non-themed request is untouched by the theme guard.
+    status, obj = youtube_search._search('party songs', max_results=2)
+    assert status == 200
+    assert [r['videoId'] for r in obj['results']] == ['aaaaaaaaaaa', 'bbbbbbbbbbb']
 
 
 def test_rapidapi_provider_error_is_sanitized(monkeypatch):
