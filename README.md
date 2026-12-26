@@ -1,4 +1,4 @@
-﻿# Vispr — Offline-First Music PWA
+# Vispr — Offline-First Music PWA
 
 A portfolio-grade, offline-first music app (React + TypeScript + Vite PWA) that turns a local music library into a fast, installable streaming-style experience. It includes deterministic local DJ/set generation, optional on-device semantic refinement (TF.js), Gemini-powered metadata enrichment behind a hardened server endpoint, and anonymous privacy-conscious analytics.
 
@@ -36,11 +36,14 @@ A portfolio-grade, offline-first music app (React + TypeScript + Vite PWA) that 
 - 8 original generated tracks (WAV synthesized in-browser) + SVG artwork, created locally at runtime.
 - No copyrighted songs/artwork and no network dependency.
 
-### DJ (local engine)
-- Builds a playable set from tracks already in your library.
-- Deterministic scoring/sequencing uses mood/genre/language/era/energy, listening history, favorites, recency, exclusions/locks, and seed/context controls.
-- Optional background semantic refinement uses on-device TF.js embeddings when available; heuristic set remains usable.
-- No “AI DJ” branding (the core DJ flow is local; semantic refinement is local/on-device).
+### DJ (local + optional AI planner)
+- Builds a playable set from tracks already in your library and/or the repo-owned curated catalog.
+- **Default/local engine:** deterministic scoring/sequencing uses mood/genre/language/era/energy, listening history, favorites, recency, exclusions/locks, and seed/context controls. No LLM.
+- **Optional semantic refinement (on-device):** TF.js Universal Sentence Encoder can rerank/refine in-browser when available.
+- **Optional "Plan with AI" (LLM step):** server-side Gemini planner (`/api/dj_plan`) selects/orders only eligible candidate IDs (local library + repo-owned curated catalog, plus opt-in external discovery results for recent/seasonal/new-song requests) and returns short evidence-based reasons. IDs/constraints are validated; deterministic fallback is used on timeout/error/invalid output. You review before playback.
+- **External song discovery (optional, tool router):** `POST /api/dj_discover` chooses between YouTube search (official Data API if `YOUTUBE_API_KEY`, else existing RapidAPI provider) and official Google search restricted to YouTube links (`GOOGLE_API_KEY` + `GOOGLE_CSE_ID`). Seasonal/specific requests go to YouTube; recent/trending/chart requests prefer Google when configured. An optional Gemini selector with a strict tool enum can make the choice; otherwise deterministic rules do. The UI shows the chosen tool, reason, provider source, and results as candidates only (nothing auto-plays); no key or listening history is sent to providers.
+- **Discovered songs become the playlist:** applying a plan converts each selected result into a curated-set track (`yt:<videoId>` song id + real `youtubeId`) using the existing reviewable set list and the existing YouTube embed playback path. Discovery candidates are ordered first so the 60-candidate planner cap never drops them. Newly discovered tracks have no handpicked in/out points yet, so they default to full-song playback.
+- No hidden background/agentic playback. Existing deterministic DJ engine is not labeled as an AI agent.
 
 ### AI metadata import (Gemini)
 - Optional Gemini-powered metadata suggestions during import/rescan (title/artist/album/year/genres/mood/language/tags/mashup/remix).
@@ -59,12 +62,14 @@ A portfolio-grade, offline-first music app (React + TypeScript + Vite PWA) that 
 |---|---|---|---|
 | Metadata extraction | `api/gemini.py` (server) + `src/lib/geminiMetadata.ts` (client caller) | Gemini API key required (server env) | Strict prompt boundary + JSON schema + normalization + caching/rate limits |
 | Semantic recommendations/refinement | `src/lib/embeddings.ts`, `src/lib/recommender.ts`, `src/lib/djEngine.ts` | No Gemini key; model runs on-device (TF.js) | Deterministic heuristic fallback remains available |
-| DJ set selection | `src/lib/djEngine.ts` | No network required | Local scoring + sequencing over library metadata/listening signals |
+| DJ set selection (default) | `src/lib/djEngine.ts` | No network required | Local deterministic scoring + sequencing (not an AI agent) |
+| DJ planning (optional) | `api/dj_plan.py`, `src/lib/djPlanner.ts` | Gemini key required for AI mode; fallback works without key | LLM selects/orders only provided candidate IDs; strict schema + validation + fallback |
+| DJ song discovery (optional) | `api/dj_discover.py`, `api/youtube_search.py`, `src/lib/djDiscover.ts` | `GOOGLE_API_KEY` + `GOOGLE_CSE_ID` for Google search; `YOUTUBE_API_KEY` (official) or `RAPIDAPI_KEY` (existing provider) for YouTube search | Tool router picks YouTube vs Google; strict tool enum if LLM selector is used, deterministic rules otherwise; results are candidates only |
 
 Detailed docs:
+- [DJ planner / agent boundary, privacy, external-search decision](docs/DJ-AGENT.md)
 - [AI security hardening](docs/SECURITY-ai.md)
 - [Eval harness](docs/EVAL.md)
-- [LLM DJ design (not implemented; pending approval)](TASKS.md) — intentionally deferred
 
 ## Architecture
 
@@ -73,20 +78,24 @@ Browser (React + Zustand + Vite PWA)
   |- UI: Views / Player / Queue / DJ / Settings
   |- Local data: IndexedDB (tracks, audio blobs, playlists, queue/history)
   |- On-device ML: TF.js Universal Sentence Encoder (semantic refinement/recs)
+  |- Curated catalog: repo-owned /catalog/dj-catalog.v1.json (no external runtime fetch)
   |- Analytics: local queue + /ingest proxy (PostHog) + /api/notify digest trigger
   |
   +--> Vercel Python API (same origin)
         |- /api/gemini   : Gemini metadata extraction (hardened)
+        |- /api/dj_plan  : constrained DJ planner (optional LLM, validated/fallback)
+        |- /api/dj_discover : song discovery tool router (YouTube search / Google search -> YouTube links)
+        |- /api/youtube_search : direct YouTube search endpoint (optional)
         |- /api/notify   : Telegram daily digest (server token only)
         |- /api/*yt-dlp* : import/download bridge endpoints (optional/self-hosted supported)
 ```
 
 ## Engineering highlights (verified)
 
-- **Tests (local):** 7 Vitest files / 87 tests passing; 3 pytest files / 187 tests passing (`npm run test:unit`, `npm run test:api`).
+- **Tests (local):** 11 Vitest files / 110 tests passing; 6 pytest files / 245 tests passing (`npm run test:unit`, `npm run test:api`).
 - **E2E:** Playwright smoke + analytics specs (`tests/e2e`) covering demo-library load/play, DJ open (no “AI DJ” text), Now Playing/queue, settings/privacy, analytics opt-out persistence.
 - **CI:** GitHub Actions workflow (`.github/workflows/ci.yml`) runs typecheck, unit tests, build, Playwright E2E, Python API tests, and eval.
-- **AI eval (committed):** `docs/eval-results.json` over 40 labeled queries / 8 demo tracks.
+- **AI eval (committed, small proxy):** `docs/eval-results.json` over 40 labeled queries / 8 demo tracks (deterministic offline proxy; not real-model quality evidence).
 
 | Provider | Recall@10 | nDCG@10 | MRR |
 |---|---:|---:|---:|
@@ -122,6 +131,8 @@ npm install
 npm run dev
 ```
 
+Local API routes (`/api/dj_plan`, `/api/dj_discover`, `/api/youtube_search`, `/api/gemini`, etc.) are proxied by Vite to `python server/app.py` on `127.0.0.1:8080`; start it (`python server/app.py`) in a second terminal. When launched directly, `server/app.py` loads `.env` from the project root; restart it after changing `.env`.
+
 Useful commands:
 
 ```powershell
@@ -140,8 +151,11 @@ See [.env.example](.env.example). Common ones:
 |---|---|---|
 | `VITE_POSTHOG_KEY` | frontend build | Enables anonymous analytics when set (leave empty for no-op) |
 | `VITE_POSTHOG_HOST` | Vite dev proxy | Optional PostHog host (default US cloud) |
-| `GEMINI_LLM_API_KEY` | server (`/api/gemini`) | Gemini metadata extraction key (server-only) |
-| `GEMINI_MAX_OUTPUT_TOKENS` / `GEMINI_RATE_LIMIT` / `GEMINI_CACHE_*` | server (`/api/gemini`) | Cost/abuse controls |
+| `GEMINI_LLM_API_KEY` | server (`/api/gemini`, `/api/dj_plan`, optional `/api/dj_discover` selector) | Gemini metadata/planner/tool-selector key (server-only) |
+| `GEMINI_MAX_OUTPUT_TOKENS` / `GEMINI_RATE_LIMIT` / `GEMINI_CACHE_*` | server (`/api/gemini`, `/api/dj_plan`) | Cost/abuse controls |
+| `YOUTUBE_API_KEY` | server (`/api/youtube_search`) | Optional official YouTube Data API v3 key for opt-in recent/new-song search (server-only; enforces published-date recency) |
+| `RAPIDAPI_KEY` | server (`/api/search_v2`, `/api/youtube_search` fallback) | Existing RapidAPI search provider key; also used as DJ YouTube search fallback when no official key is set |
+| `GOOGLE_API_KEY` / `GOOGLE_CSE_ID` | server (`/api/dj_discover`) | Optional official Google Programmable Search JSON API key + Custom Search Engine ID (web search restricted to YouTube links); used for recent/trending discovery |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | server (`/api/notify`) | Daily digest delivery (server-only) |
 | `ALLOWED_ORIGINS` | server | CORS allowlist for API endpoints |
 
@@ -163,4 +177,4 @@ The repo includes scripts for a self-hosted/shared yt-dlp bridge and tunnel URL 
 
 ## Status / roadmap
 
-Active work is tracked in [TASKS.md](TASKS.md). The next approved AI step is an LLM-assisted DJ rerank (design only until approved); full-stack DB/auth features are deferred.
+Active work is tracked in [TASKS.md](TASKS.md) and [TASKS-dj-agent.md](TASKS-dj-agent.md). The DJ planner is constrained and optional (validated LLM suggestion + deterministic fallback). Full-stack DB/auth features are deferred.

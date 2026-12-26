@@ -75,7 +75,7 @@ test.describe('Vispr smoke', () => {
     const dj = page.getByRole('dialog', { name: 'DJ', exact: true });
     await expect(dj).toBeVisible();
     await expect(dj).not.toContainText(/AI\s*DJ/i);
-    await expect(dj).not.toContainText(/\bAI\b/);
+    // Optional planner may say 'Plan with AI' (explicit LLM step), but must not brand the DJ engine as AI DJ.
     // The vinyl intro overlay clears after ~1.2s; the set builder is local because
     // the external curated catalog is blocked by the network mock.
     await expect(dj.locator('.dj-vinyl-intro')).toHaveCount(0, { timeout: 15_000 });

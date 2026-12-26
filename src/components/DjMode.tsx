@@ -18,6 +18,11 @@ import { Artwork } from './Artwork';
 import { formatArtist } from '../types';
 import { ledgerRecordPlay, track as trackEvent, trackInfo } from '../lib/analytics';
 import { DEMO_TRACK_COUNT, seedDemoLibrary } from '../lib/demoLibrary';
+import { planDjSet, type DjPlanCandidate, type DjPlanResult } from '../lib/djPlanner';
+import { parseDjIntent, type DjIntent } from '../lib/djIntent';
+import { discoverSongs, discoverSourceLabel, discoverToolLabel, type DiscoverTool } from '../lib/djDiscover';
+import { buildPlannedCuratedSet, mergePlannerCandidates } from '../lib/djDiscoverMap';
+import type { YouTubeSearchResult } from '../lib/youtubeSearch';
 import { ChevronLeftIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SpinnerIcon, MusicNoteIcon, TrashIcon, LockIcon, SearchIcon, CloseIcon, ShuffleIcon } from './Icons';
 
 function categoryFor(id: string) {
@@ -83,6 +88,16 @@ export function DjMode(): JSX.Element | null {
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [selectedSetIds, setSelectedSetIds] = useState<string[]>([]);
   const [demoLoading, setDemoLoading] = useState(false);
+  const [planPrompt, setPlanPrompt] = useState('');
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planResult, setPlanResult] = useState<DjPlanResult | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planIntent, setPlanIntent] = useState<DjIntent | null>(null);
+  const [plannedSetLabel, setPlannedSetLabel] = useState<string | null>(null);
+  const [ytSearchBusy, setYtSearchBusy] = useState(false);
+  const [ytResults, setYtResults] = useState<YouTubeSearchResult[]>([]);
+  const [discoverInfo, setDiscoverInfo] = useState<{ toolPlanned: DiscoverTool | ''; toolUsed: DiscoverTool | ''; toolReason: string; source: string; note: string } | null>(null);
+
   const [extraTrackIds, setExtraTrackIds] = useState<string[]>([]);
   const [libQuery, setLibQuery] = useState('');
   const [catalogSet, setCatalogSet] = useState<CuratedCatalogTrack[]>([]);
@@ -351,6 +366,7 @@ export function DjMode(): JSX.Element | null {
   const applyCatalogSet = (setIds?: string[]): void => {
     const ids = setIds && setIds.length > 0 ? setIds : (selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
     if (ids.length === 0) return;
+    setPlannedSetLabel(null);
     setSelectedSetIds(ids);
     const tracksBuilt = shuffleTracks(buildSetTracks(ids));
     setCatalogSet(tracksBuilt);
@@ -478,6 +494,163 @@ export function DjMode(): JSX.Element | null {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalogSets, catalogSongs, categoryId, extraTrackIds, byId]);
 
+  const runAiPlan = async (): Promise<void> => {
+    const request = planPrompt.trim();
+    if (!request || planBusy) return;
+    setPlanBusy(true);
+    setPlanError(null);
+    setPlanResult(null);
+    setYtResults([]);
+    setDiscoverInfo(null);
+    try {
+      // 1) Understand/validate request before any external/model call.
+      const intent = parseDjIntent(request);
+      setPlanIntent(intent);
+      if (!intent.valid) {
+        setPlanError(intent.reason || 'Invalid request.');
+        return;
+      }
+
+      // 2) Optional external discovery: server-side router picks YouTube search or Google search
+      //    (restricted to YouTube results) when the request asks for recent/seasonal/online songs.
+      let externalCandidates: DjPlanCandidate[] = [];
+      if (intent.needsExternalSearch) {
+        setYtSearchBusy(true);
+        const outcome = await discoverSongs(intent.searchQuery || intent.normalizedRequest, {
+          request: intent.normalizedRequest,
+          recency: intent.recency ?? undefined,
+          limit: 8,
+        });
+        setYtSearchBusy(false);
+        setDiscoverInfo({
+          toolPlanned: outcome.toolPlanned,
+          toolUsed: outcome.toolUsed,
+          toolReason: outcome.toolReason,
+          source: outcome.source,
+          note: outcome.note,
+        });
+        const results = outcome.results;
+        if (outcome.error) {
+          // Keep going with local/catalog planning; just show the discovery issue.
+          setPlanError('Song search unavailable: ' + outcome.error);
+        } else {
+          setYtResults(results);
+          externalCandidates = results.map((r) => ({
+            id: 'yt:' + r.videoId,
+            title: r.title,
+            artist: r.artist || 'YouTube',
+            language: intent.constraints.language || '',
+            era: 'recent',
+            subtype: 'youtube-search',
+            mood: intent.constraints.mood || '',
+            energy: undefined,
+            duration_sec: undefined,
+            source: 'catalog' as const,
+            familiarity: 'new',
+          }));
+        }
+      }
+
+      // 3) Build eligible candidates only from local library + repo-owned catalog (+ explicit discovery results if requested).
+      const libraryCandidates: DjPlanCandidate[] = tracks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        artist: t.artist,
+        language: t.language ?? (t as any).meta?.language ?? '',
+        era: String(t.year ?? ''),
+        subtype: t.genre2 ?? t.genre ?? '',
+        mood: (t as any).mood ?? '',
+        energy: undefined,
+        duration_sec: Math.round(t.duration || 0),
+        source: 'library' as const,
+      }));
+      const catalogCandidates: DjPlanCandidate[] = catalogSongs.map((s) => ({
+        id: s.songId,
+        title: s.title,
+        artist: s.artist,
+        language: s.language,
+        era: s.era,
+        subtype: s.subtype,
+        mood: s.style || '',
+        energy: s.energy,
+        duration_sec: s.durationSec,
+        source: 'catalog' as const,
+      }));
+      // Discovery results go first so the 60-candidate cap never drops them when
+      // the catalog/library is large; they remain ordinary planner candidates.
+      const candidates = mergePlannerCandidates(externalCandidates, libraryCandidates, catalogCandidates, 60);
+      if (candidates.length < 2) {
+        setPlanError('Not enough eligible candidates. Add local tracks, load catalog, or use YouTube search.');
+        return;
+      }
+
+      // 4) Constrained planner (LLM when available, deterministic fallback otherwise).
+      const result = await planDjSet({ request: intent.normalizedRequest, candidates, limit: 12, constraints: intent.constraints });
+      setPlanResult(result);
+      trackEvent('dj_plan_requested', { source: result.source, candidate_count: candidates.length, track_count: result.track_ids.length, used_youtube_search: intent.needsExternalSearch });
+    } catch (err) {
+      setPlanError(err instanceof Error ? err.message : 'Could not plan set.');
+    } finally {
+      setYtSearchBusy(false);
+      setPlanBusy(false);
+    }
+  };
+  const applyAiPlan = (): void => {
+    if (!planResult) return;
+    const libraryIds = new Set(tracks.map((t) => t.id));
+    const catalogIds = new Set(catalogSongs.map((s) => s.songId));
+    const ytById = new Map(ytResults.map((r) => ['yt:' + r.videoId, r] as const));
+    const chosenLibrary = planResult.track_ids.filter((id) => libraryIds.has(id));
+    const chosenCatalog = planResult.track_ids.filter((id) => catalogIds.has(id));
+    const chosenYt = planResult.track_ids.filter((id) => ytById.has(id));
+
+    // If the plan mixes in catalog/YouTube tracks, build a reviewable YouTube set.
+    // Discovered results become curated tracks via their real YouTube video IDs.
+    if (chosenCatalog.length > 0 || chosenYt.length > 0) {
+      const mixed = buildPlannedCuratedSet(
+        planResult.track_ids,
+        catalogSongs,
+        ytResults,
+        planIntent?.constraints.language || '',
+      );
+      if (mixed.length > 0) {
+        setSelectedSetIds([]);
+        setPlannedSetLabel('Planned: ' + (planPrompt.trim().slice(0, 48) || 'AI plan'));
+        setCatalogSet(mixed);
+        setCatalogIndex(0);
+        setCatalogEpoch((e) => e + 1);
+        setCatalogPlaying(false);
+        setCatalogActuallyPlaying(false);
+        setStep('set');
+        return;
+      }
+    }
+
+    if (chosenLibrary.length > 0) {
+      // Apply as a local-library DJ session proposal (review before play).
+      useDj.setState((s) => ({
+        session: {
+          trackIds: chosenLibrary,
+          reasons: Object.fromEntries(chosenLibrary.map((id) => [id, planResult.reasons[id] ?? 'Selected by planner'])),
+          scores: Object.fromEntries(chosenLibrary.map((id) => [id, 0])),
+          label: "Planned: " + (planPrompt.trim().slice(0, 40) || "AI plan"),
+          categoryId: s.categoryId,
+          custom: s.custom,
+          seed: s.seed,
+          refinement: 'idle',
+          refinementNote: planResult.note,
+          refinementProgress: null,
+          insufficientReason: null,
+          updatedAt: Date.now(),
+          generation: Date.now(),
+        },
+      }));
+      setStep('set');
+      return;
+    }
+    setPlanError('The plan did not match available candidates. Try again.');
+  };
+
   if (!djOpen) return null;
 
   const handleStart = (): void => {
@@ -527,6 +700,7 @@ export function DjMode(): JSX.Element | null {
     window.setTimeout(() => {
       if (catalogSets.length > 0) {
         const ids = selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []);
+        setPlannedSetLabel(null);
         setSelectedSetIds(ids);
         // Always shuffle so the same set never plays in the same sequence twice.
         const built = shuffleTracks(buildSetTracks(ids), (arr) =>
@@ -638,6 +812,49 @@ export function DjMode(): JSX.Element | null {
 
               <aside className="dj-setup" aria-label="Customize your set" style={{ display: step === 'set' ? 'none' : undefined }}>
                 {step === 'vibe' && (
+                  <section className="dj-panel" aria-label="Plan with AI (optional)">
+                    <div className="dj-panel-heading">
+                      <span className="dj-step">AI</span>
+                      <div style={{ width: '100%' }}>
+                        <h2>Plan with AI (optional)</h2>
+                        <p>Describe the set you want. Your local library and the repo-owned curated catalog are searched first. For recent, seasonal or online song requests, the agent picks a search tool (YouTube search, or Google official search restricted to YouTube results) when configured. It proposes tracks for review; nothing plays until you choose.</p>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                      <input
+                        aria-label="Describe your DJ set"
+                        value={planPrompt}
+                        onChange={(e) => setPlanPrompt(e.target.value)}
+                        placeholder="Hindi party, mostly familiar, about 30 minutes, build the energy"
+                        style={{ flex: '1 1 260px', minWidth: 0, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.06)', color: 'inherit' }}
+                      />
+                      <button type="button" className="ds-btn ds-btn-glass" onClick={() => void runAiPlan()} disabled={planBusy || !planPrompt.trim()}>
+                        {planBusy ? 'Planning...' : 'Plan with AI'}
+                      </button>
+                      {planResult && planResult.track_ids.length > 0 && <button type="button" className="ds-btn ds-btn-primary" onClick={applyAiPlan}>Apply plan</button>}
+                    </div>
+                    {planIntent && (
+                      <p className="dj-sub" style={{ marginTop: 8, opacity: 0.9 }}>
+                        Understanding: {planIntent.valid ? 'valid request' : 'invalid request'}{planIntent.constraints.language ? (' / ' + planIntent.constraints.language) : ''}{planIntent.constraints.mood ? (' / ' + planIntent.constraints.mood) : ''}{planIntent.constraints.energy ? (' / ' + planIntent.constraints.energy) : ''}{planIntent.constraints.target_minutes ? (' / ' + planIntent.constraints.target_minutes + ' min') : ''}{planIntent.needsExternalSearch ? ' / external song search enabled (agent picks YouTube or Google)' : ' / using local library/catalog candidates'}.
+                      </p>
+                    )}
+                    {ytSearchBusy && <p className="dj-sub" style={{ marginTop: 8 }}><SpinnerIcon size={14} /> Choosing a search tool and looking up matching songs...</p>}
+                    {!ytSearchBusy && discoverInfo && (discoverInfo.toolUsed || discoverInfo.note) && (
+                      <p className="dj-sub" style={{ marginTop: 8 }}>
+                        Search tool: <strong>{discoverToolLabel(discoverInfo.toolUsed)}</strong> via {discoverSourceLabel(discoverInfo.source)}.{discoverInfo.toolReason ? ' ' + discoverInfo.toolReason : ''}{ytResults.length > 0 ? ` Returned ${ytResults.length} result(s), used only as plan candidates.` : (discoverInfo.note ? ' ' + discoverInfo.note : '')}
+                      </p>
+                    )}
+                    {planError && <p className="dj-sub" style={{ marginTop: 8, color: '#ffb4b4' }}>{planError}</p>}
+                    {planResult && (
+                      <div className="dj-sub" style={{ marginTop: 10, display: 'grid', gap: 4 }}>
+                        <div><strong>{planResult.source === 'gemini' ? 'AI plan (review before playing)' : 'Local fallback plan'}</strong> - {planResult.note}</div>
+                        <div>Interpreted constraints: {planResult.constraints.language || 'any language'} / {planResult.constraints.mood || 'any mood'} / {planResult.constraints.energy || 'any energy'} / {planResult.constraints.familiarity || 'any familiarity'}{planResult.constraints.target_minutes ? (' / ' + planResult.constraints.target_minutes + ' min') : ''}</div>
+                        <div>{planResult.track_ids.length > 0 ? <>Eligible candidates only. Selected {planResult.track_ids.length} tracks. Press <strong>Apply plan</strong> to review; playback starts only when you press Start.</> : 'No playable candidates selected. For specific/new songs, configure YOUTUBE_API_KEY (official YouTube) or GOOGLE_API_KEY + GOOGLE_CSE_ID (official Google search), or import matching local tracks.'}</div>
+                      </div>
+                    )}
+                  </section>
+                )}
+                {step === 'vibe' && (
                   <section className="dj-panel">
                     <div className="dj-panel-heading">
                       <span className="dj-step">1</span>
@@ -733,7 +950,7 @@ export function DjMode(): JSX.Element | null {
                     <div className="dj-stage-head dj-stage-head-compact">
                       <div>
                         <span className="dj-kicker">Your set</span>
-                        <h1>{selectedSetIds.length > 1 ? `${selectedSetIds.length} sets mixed` : ((catalogSets.find(x=>selectedSetIds.includes(x.id))?.label) || category.label)}</h1>
+                        <h1>{plannedSetLabel ?? (selectedSetIds.length > 1 ? `${selectedSetIds.length} sets mixed` : ((catalogSets.find(x=>selectedSetIds.includes(x.id))?.label) || category.label))}</h1>
                         <p className="dj-stage-meta">{catalogSet.length || 0} tracks · {playHookOnly ? 'hook mode' : 'full songs'}</p>
                       </div>
                       <button type="button" className="ds-btn ds-btn-glass dj-back-top" onClick={() => goToStep('refine')}>Back</button>
