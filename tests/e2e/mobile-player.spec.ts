@@ -105,7 +105,12 @@ test.describe('Vispr mobile player (iPhone)', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ plan: { track_ids: [], reasons: {} } }),
+        body: JSON.stringify({
+          plan: {
+            track_ids: ['yaar-bina-chain-kahan-re-bappi-lahiri', 'buckle-up-shubh'],
+            reasons: {},
+          },
+        }),
       });
     });
 
@@ -114,7 +119,9 @@ test.describe('Vispr mobile player (iPhone)', () => {
 
     const banner = page.locator('.home-dj-card');
     await expect(banner).toBeVisible();
+    const catalogLoaded = page.waitForResponse((r) => r.url().includes('/catalog/dj-catalog.v1.json'));
     await banner.click();
+    await catalogLoaded.catch(() => undefined);
     const dj = page.getByRole('dialog', { name: 'DJ', exact: true });
     await expect(dj).toBeVisible();
     await expect(dj.locator('.dj-vinyl-intro')).toHaveCount(0, { timeout: 15_000 });
@@ -152,7 +159,7 @@ test.describe('Vispr mobile player (iPhone)', () => {
     await expect.poll(() => Boolean(releasePlan)).toBe(true);
     releasePlan?.();
     await expect(dj.locator('.dj-ai-stages')).toHaveCount(0);
-    await expect(dj.locator('.dj-ai-result')).toBeVisible();
+    await expect(dj.locator('.dj-ai-result')).toContainText('2 tracks ready');
     await expect(dj.locator('.dj-ai-beam')).not.toHaveAttribute('data-active', '');
 
     // Refine actions ("Back" + "Make my set") stay on one row too.
@@ -161,6 +168,48 @@ test.describe('Vispr mobile player (iPhone)', () => {
     await expect(refineActions).toHaveCount(2);
     const refineTops = await refineActions.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
     expect(new Set(refineTops).size).toBe(1);
+    await dj.getByRole('button', { name: 'Back', exact: true }).click();
+
+    // On mobile the Apply plan CTA should span the full AI row (no blank right side).
+    const applyPlan = dj.getByRole('button', { name: 'Apply plan' });
+    await expect(applyPlan).toBeVisible();
+    const widths = await dj.locator('.dj-ai-row').evaluate((row) => {
+      const button = row.querySelector('.ds-btn-primary') as HTMLElement;
+      const input = row.querySelector('input') as HTMLElement;
+      return {
+        row: row.getBoundingClientRect().width,
+        button: button.getBoundingClientRect().width,
+        input: input.getBoundingClientRect().width,
+      };
+    });
+    expect(widths.button).toBeGreaterThanOrEqual(widths.row - 1.5);
+    expect(widths.button).toBeGreaterThanOrEqual(widths.input - 1.5);
+
+    // Applying the plan records it in history with title + song count.
+    await applyPlan.click();
+    await expect(dj.locator('.dj-stage-head h1')).toContainText('Planned: party mix');
+    const historyButton = dj.getByRole('button', { name: /DJ set history/ });
+    await historyButton.click();
+    const historyModal = dj.getByRole('dialog', { name: 'DJ set history' });
+    await expect(historyModal).toBeVisible();
+    const historyItem = historyModal.locator('.dj-history-item');
+    await expect(historyItem).toHaveCount(1);
+    await expect(historyItem.locator('.dj-history-title')).toHaveText('party mix');
+    await expect(historyItem.locator('.dj-history-desc')).toContainText('2 songs');
+    await expect(historyItem.locator('.dj-history-desc')).toContainText('AI plan');
+    await expect(historyItem.locator('.dj-history-desc')).toContainText('Just now');
+
+    // Opening a history entry restores it and closes the modal.
+    await historyItem.click();
+    await expect(historyModal).toBeHidden();
+    await expect(dj.locator('.dj-stage-head h1')).toContainText('Planned: party mix');
+
+    // Clearing history shows the empty state.
+    await historyButton.click();
+    await historyModal.getByRole('button', { name: 'Clear history' }).click();
+    await expect(historyModal).toContainText('No sets yet.');
+    await historyModal.getByRole('button', { name: 'Close history' }).click();
+    await expect(historyModal).toBeHidden();
 
     expect(errors).toEqual([]);
   });

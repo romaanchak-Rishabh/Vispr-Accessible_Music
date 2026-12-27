@@ -5638,6 +5638,144 @@ body.dj-reordering * {
   }
 }
 
+/* DJ history button + last-10 sets modal */
+.dj-history-btn {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  color: var(--dj-fg, #F5F2ED);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: background-color var(--ds-dur-fast) ease, transform var(--ds-dur-fast) var(--spring);
+}
+.dj-history-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.dj-history-btn:active { transform: scale(0.95); }
+.dj-history-btn:focus-visible { outline: 2px solid var(--dj-vibe, #C8FF00E6); outline-offset: 2px; }
+.dj-history-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--dj-vibe, #C8FF00E6);
+  color: #111;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+}
+.dj-history-modal { width: min(480px, 100%); }
+.dj-history-mark {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f5f2ed;
+}
+.dj-info-modal .dj-history-note {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: rgba(245, 242, 237, 0.6);
+}
+.dj-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dj-history-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f5f2ed;
+  cursor: pointer;
+  transition: background-color var(--ds-dur-fast) ease, border-color var(--ds-dur-fast) ease;
+}
+.dj-history-item:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.dj-history-item:focus-visible {
+  outline: 2px solid var(--dj-vibe, #C8FF00E6);
+  outline-offset: 2px;
+}
+.dj-history-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.dj-history-title {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #fff;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.dj-history-desc {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: rgba(245, 242, 237, 0.64);
+}
+.dj-history-open {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: rgba(245, 242, 237, 0.58);
+}
+.dj-history-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.dj-info-modal .dj-history-empty p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(245, 242, 237, 0.72);
+}
+.dj-info-modal .dj-history-empty p:last-child { margin-bottom: 0; }
+
+@media (max-width: 640px) {
+  /* Give the Apply plan CTA the full row on phones. */
+  .dj-overlay-v2 .dj-ai-row .ds-btn-primary {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .dj-overlay-v2 .dj-history-btn {
+    padding: 0 9px;
+    gap: 4px;
+  }
+  .dj-overlay-v2 .dj-history-label { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dj-ai-stage.is-active { animation: none !important; }
   .dj-info-modal { animation: none !important; }

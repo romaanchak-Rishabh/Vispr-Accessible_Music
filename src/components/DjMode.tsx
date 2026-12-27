@@ -6,6 +6,14 @@ import Sortable from 'sortablejs';
 import { loadCuratedCatalog, type CuratedCatalogTrack, type CuratedSet } from '../lib/curatedCatalog';
 import { clearHookOverride, setHookOverride, useHookOverrides } from '../lib/djHookPrefs';
 import { toggleDjCrossfade, useDjPrefs } from '../lib/djPrefs';
+import {
+  clearDjHistory,
+  DJ_HISTORY_KIND_LABELS,
+  DJ_HISTORY_LIMIT,
+  recordDjHistory,
+  useDjHistory,
+  type DjHistoryEntry,
+} from '../lib/djHistory';
 import { haptic } from '../lib/haptics';
 import { YouTubeEmbed } from './YouTubeEmbed';
 import { DjWaveform } from './DjWaveform';
@@ -24,7 +32,7 @@ import { parseDjIntent, type DjIntent } from '../lib/djIntent';
 import { discoverSongs } from '../lib/djDiscover';
 import { buildPlannedCuratedSet, mergePlannerCandidates } from '../lib/djDiscoverMap';
 import type { YouTubeSearchResult } from '../lib/youtubeSearch';
-import { ChevronLeftIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SpinnerIcon, MusicNoteIcon, TrashIcon, LockIcon, SearchIcon, CloseIcon, ShuffleIcon, InfoIcon } from './Icons';
+import { ChevronLeftIcon, ChevronRightIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SpinnerIcon, MusicNoteIcon, TrashIcon, LockIcon, SearchIcon, CloseIcon, ShuffleIcon, InfoIcon, HistoryIcon } from './Icons';
 
 type AiPlanStage = 'idle' | 'reading' | 'searching' | 'building' | 'done';
 
@@ -59,6 +67,18 @@ function isTouchDevice(): boolean {
   } catch {
     return false;
   }
+}
+
+function formatHistoryWhen(timestamp: number): string {
+  const diff = Math.max(0, Date.now() - timestamp);
+  if (diff < 60_000) return 'Just now';
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 export function DjMode(): JSX.Element | null {
@@ -104,8 +124,10 @@ export function DjMode(): JSX.Element | null {
   const [planIntent, setPlanIntent] = useState<DjIntent | null>(null);
   const [planStage, setPlanStage] = useState<AiPlanStage>('idle');
   const [aiInfoOpen, setAiInfoOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [plannedSetLabel, setPlannedSetLabel] = useState<string | null>(null);
   const [ytResults, setYtResults] = useState<YouTubeSearchResult[]>([]);
+  const djHistory = useDjHistory();
 
   const [extraTrackIds, setExtraTrackIds] = useState<string[]>([]);
   const [libQuery, setLibQuery] = useState('');
@@ -174,7 +196,7 @@ export function DjMode(): JSX.Element | null {
 
   // Vinyl intro on open.
   useEffect(() => {
-    if (!djOpen) { setIntroPhase('vinyl'); return; }
+    if (!djOpen) { setIntroPhase('vinyl'); setAiInfoOpen(false); setHistoryOpen(false); return; }
     setIntroPhase('vinyl');
     const t = window.setTimeout(() => setIntroPhase('ready'), 1200);
     return () => window.clearTimeout(t);
@@ -191,11 +213,12 @@ export function DjMode(): JSX.Element | null {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       if (aiInfoOpen) { setAiInfoOpen(false); return; }
+      if (historyOpen) { setHistoryOpen(false); return; }
       closeDj();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [djOpen, aiInfoOpen, closeDj]);
+  }, [djOpen, aiInfoOpen, historyOpen, closeDj]);
 
 
 
@@ -376,7 +399,56 @@ export function DjMode(): JSX.Element | null {
     return [...base, ...extra];
   };
 
-  const applyCatalogSet = (setIds?: string[]): void => {
+  const curatedHistoryTitle = (ids: string[]): string => {
+    if (ids.length > 1) return `${ids.length} sets mixed`;
+    return catalogSets.find((x) => x.id === ids[0])?.label || category.label;
+  };
+
+  const recordLibraryHistory = (nextSession: DjSession | null): void => {
+    if (!nextSession || nextSession.trackIds.length === 0) return;
+    recordDjHistory({
+      title: nextSession.label,
+      kind: 'library',
+      session: nextSession,
+      categoryId: nextSession.categoryId,
+    });
+  };
+
+  const restoreHistoryEntry = (entry: DjHistoryEntry): void => {
+    haptic('medium');
+    if (entry.tracks && entry.tracks.length > 0) {
+      setSelectedSetIds(entry.setIds ?? []);
+      setPlannedSetLabel(entry.kind === 'planned' ? `Planned: ${entry.title}` : entry.title);
+      setCatalogSet(entry.tracks);
+      setCatalogIndex(0);
+      setCatalogEpoch((e) => e + 1);
+      setCatalogPlaying(false);
+      setCatalogActuallyPlaying(false);
+    } else if (entry.session) {
+      // Restored library sessions keep their saved order, labels and reasons.
+      // A snapshot taken mid-generation should not leave a spinner with no job.
+      const wasRefining = entry.session.refinement === 'refining';
+      setSelectedSetIds([]);
+      setPlannedSetLabel(null);
+      setCatalogSet([]);
+      useDj.setState({
+        session: {
+          ...entry.session,
+          refinement: wasRefining ? 'idle' : entry.session.refinement,
+          refinementProgress: null,
+          refinementNote: wasRefining ? null : entry.session.refinementNote,
+          updatedAt: Date.now(),
+        },
+      });
+    } else {
+      return;
+    }
+    setHistoryOpen(false);
+    setStep('set');
+    showToast('Set restored from history');
+  };
+
+  const applyCatalogSet = (setIds?: string[], opts?: { record?: boolean }): void => {
     const ids = setIds && setIds.length > 0 ? setIds : (selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
     if (ids.length === 0) return;
     setPlannedSetLabel(null);
@@ -387,6 +459,15 @@ export function DjMode(): JSX.Element | null {
     setCatalogEpoch((e) => e + 1);
     setCatalogPlaying(false);
     setCatalogActuallyPlaying(false);
+    if (opts?.record !== false && tracksBuilt.length > 0) {
+      recordDjHistory({
+        title: curatedHistoryTitle(ids),
+        kind: 'curated',
+        tracks: tracksBuilt,
+        setIds: ids,
+        categoryId,
+      });
+    }
   };
 
   const toggleSetSelection = (id: string): void => {
@@ -621,13 +702,21 @@ export function DjMode(): JSX.Element | null {
         planIntent?.constraints.language || '',
       );
       if (mixed.length > 0) {
+        const promptText = planPrompt.trim();
         setSelectedSetIds([]);
-        setPlannedSetLabel('Planned: ' + (planPrompt.trim().slice(0, 48) || 'AI plan'));
+        setPlannedSetLabel('Planned: ' + (promptText.slice(0, 48) || 'AI plan'));
         setCatalogSet(mixed);
         setCatalogIndex(0);
         setCatalogEpoch((e) => e + 1);
         setCatalogPlaying(false);
         setCatalogActuallyPlaying(false);
+        recordDjHistory({
+          title: promptText.slice(0, 80) || 'AI plan',
+          kind: 'planned',
+          tracks: mixed,
+          categoryId,
+          prompt: promptText,
+        });
         setStep('set');
         return;
       }
@@ -635,23 +724,24 @@ export function DjMode(): JSX.Element | null {
 
     if (chosenLibrary.length > 0) {
       // Apply as a local-library DJ session proposal (review before play).
-      useDj.setState((s) => ({
-        session: {
-          trackIds: chosenLibrary,
-          reasons: Object.fromEntries(chosenLibrary.map((id) => [id, planResult.reasons[id] ?? 'Selected by planner'])),
-          scores: Object.fromEntries(chosenLibrary.map((id) => [id, 0])),
-          label: "Planned: " + (planPrompt.trim().slice(0, 40) || "AI plan"),
-          categoryId: s.categoryId,
-          custom: s.custom,
-          seed: s.seed,
-          refinement: 'idle',
-          refinementNote: planResult.note,
-          refinementProgress: null,
-          insufficientReason: null,
-          updatedAt: Date.now(),
-          generation: Date.now(),
-        },
-      }));
+      const current = useDj.getState();
+      const plannedSession: DjSession = {
+        trackIds: chosenLibrary,
+        reasons: Object.fromEntries(chosenLibrary.map((id) => [id, planResult.reasons[id] ?? 'Selected by planner'])),
+        scores: Object.fromEntries(chosenLibrary.map((id) => [id, 0])),
+        label: "Planned: " + (planPrompt.trim().slice(0, 40) || "AI plan"),
+        categoryId: current.categoryId,
+        custom: current.custom,
+        seed: current.seed,
+        refinement: 'idle',
+        refinementNote: planResult.note,
+        refinementProgress: null,
+        insufficientReason: null,
+        updatedAt: Date.now(),
+        generation: Date.now(),
+      };
+      useDj.setState({ session: plannedSession });
+      recordLibraryHistory(plannedSession);
       setStep('set');
       return;
     }
@@ -690,6 +780,7 @@ export function DjMode(): JSX.Element | null {
     if (session) {
       const tracks = useLibrary.getState().byId ? session.trackIds.map((id) => useLibrary.getState().byId[id]).filter((t) => !!t) : [];
       if (tracks.length > 0) {
+        recordLibraryHistory(session);
         const prevIds = tracks.map((t) => t.id).join('|');
         usePlayer.getState().playTracks(
           shuffleTracks(tracks, (arr) => arr.map((t) => t.id).join('|') === prevIds),
@@ -721,6 +812,15 @@ export function DjMode(): JSX.Element | null {
         // timeout; let the user tap Play (a real gesture) so audio is audible.
         setCatalogPlaying(!isTouchDevice());
         setIsGenerating(false);
+        if (built.length > 0) {
+          recordDjHistory({
+            title: curatedHistoryTitle(ids),
+            kind: 'curated',
+            tracks: built,
+            setIds: ids,
+            categoryId,
+          });
+        }
         trackEvent('dj_curated_set_built', {
           category_id: categoryId,
           set_ids: ids,
@@ -731,6 +831,7 @@ export function DjMode(): JSX.Element | null {
         return;
       }
       generate();
+      recordLibraryHistory(useDj.getState().session);
       setIsGenerating(false);
     }, 220);
   };
@@ -743,7 +844,9 @@ export function DjMode(): JSX.Element | null {
         const next = others.length > 0 ? others[Math.floor(Math.random() * others.length)] : activeCatalogSet;
         applyCatalogSet(next ? [next.id] : undefined); setIsGenerating(false); return;
       }
-      regenerate(); setIsGenerating(false);
+      regenerate();
+      recordLibraryHistory(useDj.getState().session);
+      setIsGenerating(false);
     }, 180);
   };
 
@@ -779,7 +882,16 @@ export function DjMode(): JSX.Element | null {
               <div className="dj-brand-sub">Build a set for the moment</div>
             </div>
           </div>
-
+          <button
+            type="button"
+            className="dj-history-btn"
+            aria-label={`DJ set history${djHistory.length > 0 ? `, ${djHistory.length} saved` : ''}`}
+            onClick={() => { haptic('light'); setAiInfoOpen(false); setHistoryOpen(true); }}
+          >
+            <HistoryIcon size={18} />
+            <span className="dj-history-label">History</span>
+            {djHistory.length > 0 && <span className="dj-history-badge" aria-hidden="true">{djHistory.length}</span>}
+          </button>
         </header>
 
         <div className="dj-scroll">
@@ -1325,6 +1437,70 @@ export function DjMode(): JSX.Element | null {
             <p>Describe the set you want. Your local library and curated catalog are searched first.</p>
             <p>For recent, seasonal or online song requests, an agent picks a search tool when configured: YouTube search, official Google search restricted to YouTube results, or Gemini Google Search grounding resolved to real YouTube IDs.</p>
             <p>Only individual songs are used (no compilations or playlists). It proposes tracks for review; nothing plays until you choose.</p>
+          </div>
+        </div>
+      )}
+      {historyOpen && (
+        <div className="dj-info-backdrop" onClick={() => setHistoryOpen(false)}>
+          <div
+            className="dj-info-modal dj-history-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="DJ set history"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dj-info-head">
+              <span className="dj-history-mark" aria-hidden="true"><HistoryIcon size={16} /></span>
+              <h2>History</h2>
+              <button
+                type="button"
+                className="dj-info-close"
+                aria-label="Close history"
+                onClick={() => setHistoryOpen(false)}
+                autoFocus
+              >
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            {djHistory.length === 0 ? (
+              <div className="dj-history-empty">
+                <p>No sets yet.</p>
+                <p>Sets you build or apply appear here, up to the last {DJ_HISTORY_LIMIT}.</p>
+              </div>
+            ) : (
+              <>
+                <p className="dj-history-note">Your last {djHistory.length} of up to {DJ_HISTORY_LIMIT} sets on this device.</p>
+                <ul className="dj-history-list">
+                  {djHistory.map((entry) => (
+                    <li key={entry.id}>
+                      <button
+                        type="button"
+                        className="dj-history-item"
+                        onClick={() => restoreHistoryEntry(entry)}
+                        aria-label={`Open ${entry.title}`}
+                      >
+                        <span className="dj-history-main">
+                          <span className="dj-history-title">{entry.title}</span>
+                          <span className="dj-history-desc">
+                            {entry.songCount} {entry.songCount === 1 ? 'song' : 'songs'} · {DJ_HISTORY_KIND_LABELS[entry.kind]} · {formatHistoryWhen(entry.createdAt)}
+                          </span>
+                        </span>
+                        <span className="dj-history-open" aria-hidden="true"><ChevronRightIcon size={18} /></span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="dj-history-foot">
+                  <button
+                    type="button"
+                    className="dj-text-btn"
+                    onClick={() => { clearDjHistory(); showToast('History cleared'); }}
+                  >
+                    Clear history
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

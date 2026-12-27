@@ -257,6 +257,14 @@ export const ClockIcon = ({ size }: IconProps) => (
   </S>
 );
 
+export const HistoryIcon = ({ size }: IconProps) => (
+  <S size={size}>
+    <path d="M4.6 12a7.4 7.4 0 1 0 2.1-5.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M4.2 5.6v4h4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M12 8v4.3l2.9 1.7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </S>
+);
+
 export const MusicMixIcon = ({ size }: IconProps) => (
   <S size={size} viewBox="0 0 28 28">
     <path d="M7 6.5c0-1.5 1.3-2.5 3-2.5h10c1.7 0 3 1 3 2.5v12c0 1.5-1.3 2.5-3 2.5H10c-1.7 0-3-1-3-2.5z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
