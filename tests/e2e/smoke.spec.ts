@@ -108,6 +108,16 @@ test.describe('Vispr smoke', () => {
     await startSet.click();
     const djDock = dj.locator('.dj-player-dock');
     await expect(djDock.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
+
+    // Local-library sets are replayable from step 1 with "Play last set".
+    await dj.locator('.dj-step-pill').filter({ hasText: 'Pick vibe' }).click();
+    const playLast = dj.getByRole('button', { name: 'Play last set' });
+    await expect(playLast).toBeEnabled();
+    await playLast.click();
+    await expect(page.locator('.toast')).toHaveText('Playing last set');
+    await expect(dj.locator('.dj-stage-meta')).toContainText('from your library');
+    await expect(djDock.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
+    await waitForAudioPlaying(page);
     await dj.getByRole('button', { name: 'Exit DJ and return to your music' }).click();
     await expect(dj).toBeHidden();
 

@@ -24,7 +24,7 @@ import { useDj, type DjSession } from '../store/dj';
 import { DJ_CATEGORIES, inferTrackEnergy, energyLabel } from '../lib/djEngine';
 import { getTrackProfile } from '../lib/classifier';
 import { Artwork } from './Artwork';
-import { formatArtist } from '../types';
+import { formatArtist, type Track } from '../types';
 import { ledgerRecordPlay, track as trackEvent, trackInfo } from '../lib/analytics';
 import { DEMO_TRACK_COUNT, seedDemoLibrary } from '../lib/demoLibrary';
 import { planDjSet, type DjPlanCandidate, type DjPlanResult } from '../lib/djPlanner';
@@ -69,6 +69,14 @@ function isTouchDevice(): boolean {
   }
 }
 
+/** YouTube video id for a local-library track, whether imported as y-<id> or tagged directly. */
+function youtubeIdOfTrack(track: Track | undefined): string {
+  if (!track) return '';
+  const direct = (track as Track & { youtubeId?: unknown }).youtubeId;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  return track.id.startsWith('y-') ? track.id.slice(2) : '';
+}
+
 function formatHistoryWhen(timestamp: number): string {
   const diff = Math.max(0, Date.now() - timestamp);
   if (diff < 60_000) return 'Just now';
@@ -106,10 +114,9 @@ export function DjMode(): JSX.Element | null {
   const next = usePlayer((s) => s.next);
   const previous = usePlayer((s) => s.previous);
 
-  const [step, setStep] = useState<'vibe' | 'refine' | 'set'>(() => {
-    const existing = useDj.getState().session;
-    return existing && existing.trackIds.length > 0 ? 'set' : 'vibe';
-  });
+  // DJ always opens on step 1 ("Pick vibe"), even when a previous set is saved.
+  const [step, setStep] = useState<'vibe' | 'refine' | 'set'>('vibe');
+  const [stageSource, setStageSource] = useState<'catalog' | 'library'>('catalog');
   const [isGenerating, setIsGenerating] = useState(false);
   const [introPhase, setIntroPhase] = useState<'vinyl' | 'ready'>('vinyl');
   const [catalogSets, setCatalogSets] = useState<CuratedSet[]>([]);
@@ -194,19 +201,14 @@ export function DjMode(): JSX.Element | null {
     return () => { cancelled = true; };
   }, [djOpen]);
 
-  // Vinyl intro on open.
+  // Vinyl intro on open, and always land on step 1 when DJ opens.
   useEffect(() => {
     if (!djOpen) { setIntroPhase('vinyl'); setAiInfoOpen(false); setHistoryOpen(false); return; }
+    setStep('vibe');
     setIntroPhase('vinyl');
     const t = window.setTimeout(() => setIntroPhase('ready'), 1200);
     return () => window.clearTimeout(t);
   }, [djOpen]);
-
-  useEffect(() => {
-    if (djOpen && status === 'ready' && tracks.length > 0 && !useDj.getState().session) {
-      setStep('vibe'); // step-by-step: user picks vibe first
-    }
-  }, [djOpen, status, tracks.length]);
 
   useEffect(() => {
     if (!djOpen) return;
@@ -274,6 +276,19 @@ export function DjMode(): JSX.Element | null {
     return explicit ?? matchSetForCategory(categoryId, catalogSets);
   }, [catalogSets, selectedSetIds, categoryId]);
 
+  const catalogByYoutubeId = useMemo(() => {
+    const map = new Map<string, CuratedCatalogTrack>();
+    for (const t of catalogSongs) {
+      if (t.youtubeId && !map.has(t.youtubeId)) map.set(t.youtubeId, t);
+    }
+    for (const set of catalogSets) {
+      for (const t of set.tracks) {
+        if (t.youtubeId && !map.has(t.youtubeId)) map.set(t.youtubeId, t);
+      }
+    }
+    return map;
+  }, [catalogSets, catalogSongs]);
+
   useEffect(() => {
     if (catalogSets.length === 0) return;
     const match = matchSetForCategory(categoryId, catalogSets);
@@ -332,20 +347,20 @@ export function DjMode(): JSX.Element | null {
     for (const id of ids) {
       const t = byId[id];
       if (!t) continue;
-      const yt = (t as any).youtubeId || ((t as any).id?.startsWith?.('y-') ? (t as any).id.slice(2) : '');
+      const yt = youtubeIdOfTrack(t);
       if (!yt) continue;
       out.push({
         songId: `lib-${t.id}`,
         title: t.title || 'Unknown',
         artist: t.artist || 'Unknown Artist',
-        youtubeId: String(yt),
+        youtubeId: yt,
         durationSec: t.duration || 0,
         entrySec: 0,
         exitSec: 0,
         playFull: true,
         era: String(t.year ?? ''),
-        language: (t as any).language ?? '',
-        subtype: (t as any).genre1 ?? '',
+        language: t.language ?? '',
+        subtype: t.genre1 ?? '',
         energy: 5,
         tags: [],
         style: 'library',
@@ -406,20 +421,76 @@ export function DjMode(): JSX.Element | null {
 
   const recordLibraryHistory = (nextSession: DjSession | null): void => {
     if (!nextSession || nextSession.trackIds.length === 0) return;
+    const lib = useLibrary.getState().byId;
+    const youtubeIds: string[] = [];
+    const youtubeTracks: CuratedCatalogTrack[] = [];
+    for (const id of nextSession.trackIds) {
+      const yt = youtubeIdOfTrack(lib[id]);
+      if (!yt) continue;
+      youtubeIds.push(yt);
+      const resolved = catalogByYoutubeId.get(yt) ?? libraryToCatalogTracks([id])[0];
+      if (resolved) youtubeTracks.push(resolved);
+    }
+    // YouTube-backed library sets can be replayed through the fast curated
+    // player; local-file-only sets keep their session snapshot as fallback.
+    const allYoutube = youtubeTracks.length === nextSession.trackIds.length && youtubeTracks.length > 0;
     recordDjHistory({
       title: nextSession.label,
       kind: 'library',
+      youtubeIds,
+      tracks: allYoutube ? youtubeTracks : undefined,
       session: nextSession,
       categoryId: nextSession.categoryId,
     });
   };
 
+  const resolveHistoryTracks = (entry: DjHistoryEntry): CuratedCatalogTrack[] => {
+    const stored = entry.tracks ?? [];
+    const ids = entry.youtubeIds.length > 0
+      ? entry.youtubeIds
+      : stored.map((t) => t.youtubeId).filter(Boolean);
+    if (ids.length === 0) return [];
+    const known = new Map<string, CuratedCatalogTrack>();
+    for (const t of stored) {
+      if (t.youtubeId && !known.has(t.youtubeId)) known.set(t.youtubeId, t);
+    }
+    for (const [id, t] of catalogByYoutubeId) {
+      if (!known.has(id)) known.set(id, t);
+    }
+    if (ids.some((id) => !known.has(id))) {
+      for (const t of Object.values(useLibrary.getState().byId)) {
+        const yt = youtubeIdOfTrack(t);
+        if (!yt || known.has(yt)) continue;
+        const converted = libraryToCatalogTracks([t.id])[0];
+        if (converted) known.set(yt, converted);
+      }
+    }
+    return ids.map((id) => known.get(id) ?? {
+      songId: `yt-${id}`,
+      title: 'YouTube track',
+      artist: 'YouTube',
+      youtubeId: id,
+      durationSec: 0,
+      entrySec: 0,
+      exitSec: 0,
+      playFull: true,
+      era: '',
+      language: '',
+      subtype: '',
+      energy: 5,
+      tags: [],
+      style: 'youtube',
+    });
+  };
+
   const restoreHistoryEntry = (entry: DjHistoryEntry): void => {
     haptic('medium');
-    if (entry.tracks && entry.tracks.length > 0) {
+    const resolved = resolveHistoryTracks(entry);
+    if (resolved.length > 0 && resolved.length >= entry.songCount) {
+      setStageSource('catalog');
       setSelectedSetIds(entry.setIds ?? []);
       setPlannedSetLabel(entry.kind === 'planned' ? `Planned: ${entry.title}` : entry.title);
-      setCatalogSet(entry.tracks);
+      setCatalogSet(resolved);
       setCatalogIndex(0);
       setCatalogEpoch((e) => e + 1);
       setCatalogPlaying(false);
@@ -428,6 +499,7 @@ export function DjMode(): JSX.Element | null {
       // Restored library sessions keep their saved order, labels and reasons.
       // A snapshot taken mid-generation should not leave a spinner with no job.
       const wasRefining = entry.session.refinement === 'refining';
+      setStageSource('library');
       setSelectedSetIds([]);
       setPlannedSetLabel(null);
       setCatalogSet([]);
@@ -451,6 +523,7 @@ export function DjMode(): JSX.Element | null {
   const applyCatalogSet = (setIds?: string[], opts?: { record?: boolean }): void => {
     const ids = setIds && setIds.length > 0 ? setIds : (selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
     if (ids.length === 0) return;
+    setStageSource('catalog');
     setPlannedSetLabel(null);
     setSelectedSetIds(ids);
     const tracksBuilt = shuffleTracks(buildSetTracks(ids));
@@ -703,6 +776,7 @@ export function DjMode(): JSX.Element | null {
       );
       if (mixed.length > 0) {
         const promptText = planPrompt.trim();
+        setStageSource('catalog');
         setSelectedSetIds([]);
         setPlannedSetLabel('Planned: ' + (promptText.slice(0, 48) || 'AI plan'));
         setCatalogSet(mixed);
@@ -741,6 +815,7 @@ export function DjMode(): JSX.Element | null {
         generation: Date.now(),
       };
       useDj.setState({ session: plannedSession });
+      setStageSource('library');
       recordLibraryHistory(plannedSession);
       setStep('set');
       return;
@@ -752,9 +827,12 @@ export function DjMode(): JSX.Element | null {
 
   const handleStart = (): void => {
     haptic('medium');
-    if (catalogSets.length > 0) {
+    const canUseCatalog = stageSource === 'catalog' && (catalogSet.length > 0 || catalogSets.length > 0);
+    if (canUseCatalog) {
       if (catalogSet.length === 0) {
-        applyCatalogSet(selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []));
+        const ids = selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []);
+        if (ids.length === 0) return;
+        applyCatalogSet(ids);
       } else {
         // Restarting the set: reshuffle so a second playthrough never repeats the same sequence.
         const prevOrder = catalogSet.map((t) => t.songId).join('|');
@@ -780,6 +858,7 @@ export function DjMode(): JSX.Element | null {
     if (session) {
       const tracks = useLibrary.getState().byId ? session.trackIds.map((id) => useLibrary.getState().byId[id]).filter((t) => !!t) : [];
       if (tracks.length > 0) {
+        setStageSource('library');
         recordLibraryHistory(session);
         const prevIds = tracks.map((t) => t.id).join('|');
         usePlayer.getState().playTracks(
@@ -792,12 +871,72 @@ export function DjMode(): JSX.Element | null {
       }
     }
   };
+  const playLastSet = (): void => {
+    haptic('medium');
+    const entry = djHistory[0];
+    if (!entry) {
+      showToast('No previous set yet');
+      return;
+    }
+    const resolved = resolveHistoryTracks(entry);
+    // Every song has a YouTube id (curated, AI-plan, or YT-backed library set):
+    // play it through the fast curated player just like a curated set.
+    if (resolved.length > 0 && resolved.length >= entry.songCount) {
+      setStageSource('catalog');
+      setSelectedSetIds(entry.setIds ?? []);
+      setPlannedSetLabel(entry.kind === 'planned' ? `Planned: ${entry.title}` : entry.title);
+      setCatalogSet(resolved);
+      setCatalogIndex(0);
+      setCatalogEpoch((e) => e + 1);
+      setCatalogActuallyPlaying(false);
+      setCatalogPlaying(true);
+      setStep('set');
+      setHistoryOpen(false);
+      showToast('Playing last set');
+      trackEvent('dj_history_played', { kind: entry.kind, track_count: resolved.length, source: 'youtube' });
+      return;
+    }
+    // Local-file sets (no YouTube ids) still play through the main audio player.
+    const session = entry.session;
+    if (session) {
+      const lib = useLibrary.getState().byId;
+      const localTracks = session.trackIds.map((id) => lib[id]).filter((t): t is Track => Boolean(t));
+      if (localTracks.length === 0) {
+        showToast('Songs from this set are no longer in your library');
+        return;
+      }
+      const wasRefining = session.refinement === 'refining';
+      useDj.setState({
+        session: {
+          ...session,
+          refinement: wasRefining ? 'idle' : session.refinement,
+          refinementProgress: null,
+          refinementNote: wasRefining ? null : session.refinementNote,
+          updatedAt: Date.now(),
+        },
+      });
+      setStageSource('library');
+      setSelectedSetIds([]);
+      setPlannedSetLabel(null);
+      setCatalogSet([]);
+      setCatalogPlaying(false);
+      setCatalogActuallyPlaying(false);
+      setStep('set');
+      setHistoryOpen(false);
+      usePlayer.getState().playTracks(localTracks, 0, `DJ · ${session.label}`, 'dj');
+      showToast('Playing last set');
+      trackEvent('dj_history_played', { kind: entry.kind, track_count: localTracks.length, source: 'library' });
+      return;
+    }
+    showToast('This set can no longer be played');
+  };
   const generateAndOpenSet = (): void => {
     setIsGenerating(true);
     setStep('set');
     window.setTimeout(() => {
       if (catalogSets.length > 0) {
         const ids = selectedSetIds.length > 0 ? selectedSetIds : (activeCatalogSet ? [activeCatalogSet.id] : []);
+        setStageSource('catalog');
         setPlannedSetLabel(null);
         setSelectedSetIds(ids);
         // Always shuffle so the same set never plays in the same sequence twice.
@@ -830,6 +969,7 @@ export function DjMode(): JSX.Element | null {
         });
         return;
       }
+      setStageSource('library');
       generate();
       recordLibraryHistory(useDj.getState().session);
       setIsGenerating(false);
@@ -844,6 +984,7 @@ export function DjMode(): JSX.Element | null {
         const next = others.length > 0 ? others[Math.floor(Math.random() * others.length)] : activeCatalogSet;
         applyCatalogSet(next ? [next.id] : undefined); setIsGenerating(false); return;
       }
+      setStageSource('library');
       regenerate();
       recordLibraryHistory(useDj.getState().session);
       setIsGenerating(false);
@@ -853,6 +994,9 @@ export function DjMode(): JSX.Element | null {
   const activeTrack = catalogSet[catalogIndex];
   const activeHookRange = activeTrack ? hookFor(activeTrack) : null;
   const activeUsesHook = Boolean(activeTrack && playHookOnly && !activeTrack.playFull);
+  // A restored/planned YouTube set can render the catalog stage even when the
+  // curated catalog fetch failed (library-imported or history-snapshot tracks).
+  const catalogStageActive = stageSource === 'catalog' && (catalogSets.length > 0 || catalogSet.length > 0);
   return (
     <div className="dj-overlay dj-overlay-v2" role="dialog" aria-modal="true" aria-label="DJ" style={{ ['--dj-vibe' as any]: (category as any).solid || '#C8FF00E6', ['--dj-fg' as any]: '#F5F2ED', ['--dj-muted' as any]: 'rgba(245,242,237,0.72)', ['--dj-surface' as any]: 'rgba(255,255,255,0.07)', ['--dj-surface-strong' as any]: 'rgba(255,255,255,0.14)', ['--dj-border' as any]: 'rgba(255,255,255,0.14)' }}>
       <div className="dj-v2-bg" aria-hidden="true" />
@@ -994,12 +1138,22 @@ export function DjMode(): JSX.Element | null {
                 )}
                 {step === 'vibe' && (
                   <section className="dj-panel">
-                    <div className="dj-panel-heading">
+                    <div className="dj-panel-heading dj-vibe-heading">
                       <span className="dj-step">1</span>
-                      <div>
+                      <div className="dj-vibe-heading-copy">
                         <h2>Pick a vibe</h2>
                         <p>Choose the mood. Then pick sets and songs on the next step.</p>
                       </div>
+                      <button
+                        type="button"
+                        className="dj-play-last-btn"
+                        onClick={playLastSet}
+                        disabled={!djHistory[0]}
+                        title={djHistory[0] ? `Play ${djHistory[0].title}` : 'No previous set yet'}
+                      >
+                        <PlayIcon size={15} />
+                        <span>Play last set</span>
+                      </button>
                     </div>
                     <div className="dj-category-grid" role="group" aria-label="Vibe categories">
                       {DJ_CATEGORIES.map((c) => (
@@ -1083,7 +1237,7 @@ export function DjMode(): JSX.Element | null {
               </aside>
 
               <main className="dj-stage" aria-label="Generated DJ set" style={{ display: step !== 'set' ? 'none' : undefined }}>
-                {catalogSets.length > 0 ? (
+                {catalogStageActive ? (
                   <div className="dj-catalog-player">
                     <div className="dj-stage-head dj-stage-head-compact">
                       <div>
@@ -1392,7 +1546,7 @@ export function DjMode(): JSX.Element | null {
           )}
         </div>
 
-        {catalogSets.length === 0 && (
+        {!catalogStageActive && (
           <footer className="dj-player-dock" aria-label="Now playing">
             {playerTrack ? (
               <>

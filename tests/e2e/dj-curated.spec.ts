@@ -37,9 +37,37 @@ test.describe('Vispr DJ curated catalog', () => {
 
     const tracks = dj.locator('.dj-track-list .dj-track-main');
     await expect.poll(() => tracks.count(), { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect(dj.locator('.dj-track-list-reorder')).toBeVisible({ timeout: 15_000 });
+    await expect.poll(
+      () => page.evaluate(() => JSON.parse(localStorage.getItem('vispr-dj-history-v1') ?? '[]').length),
+      { timeout: 15_000 },
+    ).toBeGreaterThan(0);
 
+    // Curated history stores the canonical YouTube IDs alongside the track snapshot.
+    const storedHistory = await page.evaluate(() => JSON.parse(localStorage.getItem('vispr-dj-history-v1') ?? '[]'));
+    expect(storedHistory[0].kind).toBe('curated');
+    expect(storedHistory[0].youtubeIds.length).toBeGreaterThan(0);
+    expect(storedHistory[0].youtubeIds).toEqual(
+      (storedHistory[0].tracks as { youtubeId: string }[]).map((t) => t.youtubeId),
+    );
+
+    // Step 1 replays the curated set immediately via "Play last set".
+    await dj.locator('.dj-step-pill').filter({ hasText: 'Pick vibe' }).click();
+    const playLast = dj.getByRole('button', { name: 'Play last set' });
+    await expect(playLast).toBeEnabled();
+    await playLast.click();
+    await expect(page.locator('.toast')).toHaveText('Playing last set');
+    await expect(dj.locator('.dj-now-card-v2')).toBeVisible();
+    await expect(dj.locator('.dj-now-title')).not.toBeEmpty();
+
+    // Reopening DJ still starts on step 1, even with a saved set/session/history.
     await dj.getByRole('button', { name: 'Exit DJ and return to your music' }).click();
     await expect(dj).toBeHidden();
+    await banner.click();
+    await expect(dj).toBeVisible();
+    await expect(dj.locator('.dj-vinyl-intro')).toHaveCount(0, { timeout: 15_000 });
+    await expect(dj.locator('.dj-step-pill.is-active')).toContainText('Pick vibe');
+    await expect(playLast).toBeEnabled();
     expect(errors).toEqual([]);
   });
 });

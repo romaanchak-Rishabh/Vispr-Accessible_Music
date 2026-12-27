@@ -107,7 +107,7 @@ test.describe('Vispr mobile player (iPhone)', () => {
         contentType: 'application/json',
         body: JSON.stringify({
           plan: {
-            track_ids: ['yaar-bina-chain-kahan-re-bappi-lahiri', 'buckle-up-shubh'],
+            track_ids: ['o-sajna-neha-kakkar', 'tareefan-qaran'],
             reasons: {},
           },
         }),
@@ -125,6 +125,33 @@ test.describe('Vispr mobile player (iPhone)', () => {
     const dj = page.getByRole('dialog', { name: 'DJ', exact: true });
     await expect(dj).toBeVisible();
     await expect(dj.locator('.dj-vinyl-intro')).toHaveCount(0, { timeout: 15_000 });
+
+    // DJ always opens on step 1, with "Play last set" to the right of the heading.
+    await expect(dj.locator('.dj-step-pill.is-active')).toContainText('Pick vibe');
+    const playLast = dj.getByRole('button', { name: 'Play last set' });
+    await expect(playLast).toBeVisible();
+    await expect(playLast).toBeDisabled();
+    const headingPlacement = await dj.locator('.dj-vibe-heading').evaluate((row) => {
+      const h2 = row.querySelector('h2')!.getBoundingClientRect();
+      const btn = row.querySelector('.dj-play-last-btn')!.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      return {
+        h2Left: h2.left,
+        h2Right: h2.right,
+        h2Top: h2.top,
+        h2Bottom: h2.bottom,
+        btnLeft: btn.left,
+        btnRight: btn.right,
+        btnTop: btn.top,
+        btnBottom: btn.bottom,
+        rowRight: box.right,
+      };
+    });
+    expect(headingPlacement.btnLeft).toBeGreaterThanOrEqual(headingPlacement.h2Right);
+    expect(headingPlacement.btnLeft).toBeGreaterThan(headingPlacement.h2Left);
+    expect(headingPlacement.btnRight).toBeLessThanOrEqual(headingPlacement.rowRight + 1);
+    expect(headingPlacement.btnTop).toBeLessThan(headingPlacement.h2Bottom);
+    expect(headingPlacement.btnBottom).toBeGreaterThan(headingPlacement.h2Top);
 
     // The three steps stay on a single row.
     const steps = dj.locator('.dj-steps .dj-step-pill');
@@ -185,9 +212,22 @@ test.describe('Vispr mobile player (iPhone)', () => {
     expect(widths.button).toBeGreaterThanOrEqual(widths.row - 1.5);
     expect(widths.button).toBeGreaterThanOrEqual(widths.input - 1.5);
 
-    // Applying the plan records it in history with title + song count.
+    // Applying the plan records it in history with title, song count and YouTube IDs.
     await applyPlan.click();
     await expect(dj.locator('.dj-stage-head h1')).toContainText('Planned: party mix');
+    const storedHistory = await page.evaluate(() => JSON.parse(localStorage.getItem('vispr-dj-history-v1') ?? '[]'));
+    expect(storedHistory[0].kind).toBe('planned');
+    expect(storedHistory[0].youtubeIds).toEqual(['KCsWYpWHxdA', 'RcbdKqBESz8']);
+
+    // "Play last set" on step 1 immediately replays the latest planned set.
+    await dj.locator('.dj-step-pill').filter({ hasText: 'Pick vibe' }).click();
+    await expect(playLast).toBeEnabled();
+    await playLast.click();
+    await expect(page.locator('.toast')).toHaveText('Playing last set');
+    await expect(dj.locator('.dj-now-card-v2')).toBeVisible();
+    await expect(dj.locator('.dj-now-title')).toHaveText('O Sajna (New)');
+    await expect(dj.locator('.dj-stage-head h1')).toContainText('Planned: party mix');
+
     const historyButton = dj.getByRole('button', { name: /DJ set history/ });
     await historyButton.click();
     const historyModal = dj.getByRole('dialog', { name: 'DJ set history' });
