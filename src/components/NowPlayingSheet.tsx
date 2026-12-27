@@ -319,17 +319,6 @@ export function NowPlayingSheet(): JSX.Element | null {
                 <button type="button" className="ds-toggle-chip" onClick={() => toggleQueue()} aria-label="Open queue">
                   <QueueIcon size={17} /> Queue
                 </button>
-                <button
-                  type="button"
-                  className="ds-toggle-chip ds-toggle-accent"
-                  onClick={() => {
-                    closeNowPlaying();
-                    openDj();
-                  }}
-                  aria-label="Open DJ"
-                >
-                  <SparklesIcon size={16} /> DJ
-                </button>
               </div>
               <div className="np-v2-volume">
                 <VolumeHighIcon size={18} />

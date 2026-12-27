@@ -42,6 +42,84 @@ export function useAudioEngine(): void {
 
     silentEl.play().catch(() => { /* ignore */ });
 
+    // iOS/iPadOS ignores HTMLMediaElement.volume (read-only for media playback),
+    // so the on-screen volume slider has no audible effect there. When volume is
+    // lowered on those platforms, route both audio elements through a Web Audio
+    // gain stage. At full volume, and on other platforms, keep the direct,
+    // cheaper element path (and native background playback behaviour).
+    const ua = navigator.userAgent || '';
+    const isIOS =
+      /iP(hone|ad|od)/i.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    let audioCtx: AudioContext | null = null;
+    let slotGains: [GainNode, GainNode] | null = null;
+    let gainGraphFailed = !isIOS;
+
+    const initGainGraph = (): boolean => {
+      if (slotGains) return true;
+      if (gainGraphFailed) return false;
+      const AudioCtxCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtxCtor) {
+        gainGraphFailed = true;
+        return false;
+      }
+      try {
+        const ctx = new AudioCtxCtor();
+        const g0 = ctx.createGain();
+        const g1 = ctx.createGain();
+        const s0 = ctx.createMediaElementSource(els[0]);
+        const s1 = ctx.createMediaElementSource(els[1]);
+        const initial = Math.max(0, Math.min(1, usePlayer.getState().volume));
+        g0.gain.value = initial;
+        g1.gain.value = initial;
+        s0.connect(g0);
+        g0.connect(ctx.destination);
+        s1.connect(g1);
+        g1.connect(ctx.destination);
+        // The gain nodes now own the volume; keep the elements themselves open.
+        els.forEach((a) => { try { a.volume = 1; } catch { /* read-only on iOS */ } });
+        audioCtx = ctx;
+        slotGains = [g0, g1];
+        return true;
+      } catch (err) {
+        console.warn('[audio] Web Audio volume graph unavailable; using element volume', err);
+        gainGraphFailed = true;
+        return false;
+      }
+    };
+
+    const resumeAudioContext = (): void => {
+      // iOS only allows an AudioContext to start/resume from a user gesture.
+      if (audioCtx && audioCtx.state !== 'running' && audioCtx.state !== 'closed') {
+        void audioCtx.resume().catch(() => { /* ignore */ });
+      }
+    };
+    const onUserGesture = (): void => resumeAudioContext();
+    window.addEventListener('pointerdown', onUserGesture, true);
+    window.addEventListener('touchstart', onUserGesture, true);
+    window.addEventListener('keydown', onUserGesture, true);
+    window.addEventListener('click', onUserGesture, true);
+
+    const applySlotVol = (slot: number, v: number): void => {
+      const clamped = Math.max(0, Math.min(1, v));
+      const el = els[slot];
+      if (!slotGains && !gainGraphFailed && clamped < 1) {
+        initGainGraph();
+        resumeAudioContext();
+      }
+      if (slotGains) {
+        try { slotGains[slot].gain.value = clamped; } catch { /* ignore */ }
+        try { el.volume = 1; } catch { /* read-only on iOS */ }
+      } else {
+        try { el.volume = clamped; } catch { /* read-only on iOS */ }
+      }
+      // muted is honoured on iOS even when volume is read-only, so volume 0
+      // always silences playback even if Web Audio is unavailable.
+      el.muted = clamped <= 0;
+    };
+
     // Play with background-safe retry. Browsers may reject play() when the
     // tab is hidden; setTimeout still fires in background so we retry there.
     const pendingRetries: ReturnType<typeof setTimeout>[] = [];
@@ -50,6 +128,7 @@ export function useAudioEngine(): void {
         if (!a.src) return;
         if (!usePlayer.getState().isPlaying) return;
         if (a !== els[cur] && !(fading && a === els[cur === 0 ? 1 : 0])) return;
+        resumeAudioContext();
         a.play().catch(() => {
           if (n < 5) {
             const t = setTimeout(() => attempt(n + 1), 500 * (n + 1));
@@ -180,7 +259,7 @@ export function useAudioEngine(): void {
     };
 
     const applyVol = (v: number): void => {
-      els[cur].volume = Math.max(0, Math.min(1, v));
+      applySlotVol(cur, v);
     };
 
     const syncPositionState = (): void => {
@@ -382,7 +461,7 @@ export function useAudioEngine(): void {
         revokeSlot(slot);
         urls[slot] = URL.createObjectURL(file);
         other.src = urls[slot]!;
-        other.volume = 0;
+        applySlotVol(slot, 0);
         loadedFor[slot] = nextTrack.id;
         registerMediaSession(nextTrack);
         usePlayer.getState().setDuration(nextTrack.duration || 0);
@@ -403,8 +482,8 @@ export function useAudioEngine(): void {
         if (!fading || fadeTargetId !== nextTrack.id) return;
         const k = Math.min(1, (t - t0) / FADE_MS);
         const v = usePlayer.getState().volume;
-        other.volume = Math.max(0, Math.min(1, v * k));
-        els[cur].volume = Math.max(0, Math.min(1, v * (1 - k)));
+        applySlotVol(slot, v * k);
+        applySlotVol(cur, v * (1 - k));
         if (k < 1) {
           fadeRaf = requestAnimationFrame(step);
           return;
@@ -647,6 +726,15 @@ export function useAudioEngine(): void {
       clearInterval(listenFlushInterval);
       clearInterval(watchdog);
       unsub();
+      window.removeEventListener('pointerdown', onUserGesture, true);
+      window.removeEventListener('touchstart', onUserGesture, true);
+      window.removeEventListener('keydown', onUserGesture, true);
+      window.removeEventListener('click', onUserGesture, true);
+      if (audioCtx) {
+        void audioCtx.close().catch(() => { /* ignore */ });
+        audioCtx = null;
+        slotGains = null;
+      }
       abortFade();
       clearPendingRetries();
       durationFallbackTimeouts.forEach((t) => clearTimeout(t));

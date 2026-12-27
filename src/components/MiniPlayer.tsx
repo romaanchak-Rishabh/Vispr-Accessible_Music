@@ -5,13 +5,13 @@ import { useSettings } from '../store/settings';
 import { useUI } from '../store/ui';
 import { Artwork } from './Artwork';
 import { SeekBar } from './SeekBar';
-import { PlayIcon, PauseIcon, NextIcon, PrevIcon, SparklesIcon } from './Icons';
+import { PlayIcon, PauseIcon, NextIcon, PrevIcon } from './Icons';
 import { formatArtist } from '../types';
 import { formatClock } from './PlayerModeControl';
 
 /**
  * Floating mobile player. Clear transport targets, a separate Open Now Playing
- * tap area, immediate DJ access and a slim timeline with readable times.
+ * tap area and a slim timeline with readable times.
  */
 export function MiniPlayer(): JSX.Element | null {
   const track = usePlayer((s) => s.queue[s.index]);
@@ -24,7 +24,6 @@ export function MiniPlayer(): JSX.Element | null {
   const previous = usePlayer((s) => s.previous);
   const seek = usePlayer((s) => s.seek);
   const openNowPlaying = useUI((s) => s.openNowPlaying);
-  const openDj = useUI((s) => s.openDj);
   const showNowPlaying = useUI((s) => s.showNowPlaying);
   const theme = useSettings((s) => s.theme);
 
@@ -67,15 +66,6 @@ export function MiniPlayer(): JSX.Element | null {
             </span>
           </button>
           <div className="mp-v2-controls" role="group" aria-label="Mini player controls">
-            <button
-              type="button"
-              className="mp-v2-btn mp-v2-dj"
-              onClick={openDj}
-              aria-label="Open DJ"
-              title="DJ"
-            >
-              <SparklesIcon size={18} />
-            </button>
             <button
               type="button"
               className="mp-v2-btn"

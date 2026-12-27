@@ -927,13 +927,6 @@
   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.12);
 }
 
-.np-v2-toggles .ds-toggle-chip.ds-toggle-accent {
-  color: #fff;
-  background: var(--accent-gradient);
-  border-color: transparent;
-  box-shadow: 0 4px 16px rgba(var(--aurora-accent), 0.38);
-}
-
 .np-v2-volume {
   display: flex;
   align-items: center;
@@ -1118,19 +1111,6 @@
   transform: scale(0.88);
 }
 
-.mp-v2-btn.mp-v2-dj {
-  width: 36px;
-  height: 36px;
-  margin-right: 2px;
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.mp-v2-btn.mp-v2-dj:hover {
-  background: var(--accent-soft);
-  filter: brightness(1.12);
-}
-
 .mp-v2-play {
   display: inline-flex;
   align-items: center;
@@ -1176,10 +1156,6 @@
   .mp-v2-btn {
     width: 34px;
     height: 34px;
-  }
-
-  .mp-v2-btn.mp-v2-dj {
-    display: none;
   }
 
   .mp-v2-art {
@@ -1341,14 +1317,6 @@
   max-width: 100%;
 }
 
-.dp-v2-right .dp-v2-dj {
-  min-height: 34px;
-  padding: 0 12px;
-  font-size: 12px;
-  gap: 5px;
-  color: var(--label);
-}
-
 .dp-v2-volume {
   width: 70px;
   flex-shrink: 0;
@@ -1364,16 +1332,6 @@
 @media (max-width: 1080px) {
   .dp-v2-right .mode-control-label {
     display: none;
-  }
-  .dp-v2-right .dp-v2-dj {
-    font-size: 0;
-    gap: 0;
-    padding: 0 9px;
-    min-width: 34px;
-  }
-  .dp-v2-right .dp-v2-dj svg {
-    width: 16px;
-    height: 16px;
   }
 }
 

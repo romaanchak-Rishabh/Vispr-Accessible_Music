@@ -50,6 +50,7 @@ test.describe('Vispr smoke', () => {
     await expect(playerBar).toBeVisible();
     await expect(playerBar.locator('.dp-v2-title')).toHaveText('Neon Monsoon');
     await expect(playerBar.getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
+    await expect(playerBar.getByRole('button', { name: 'Open DJ' })).toHaveCount(0);
     await waitForAudioPlaying(page);
     await expect(playerBar.locator('[role="alert"]')).toHaveCount(0);
 
@@ -60,6 +61,21 @@ test.describe('Vispr smoke', () => {
     await expect(nowPlaying.getByRole('heading', { name: 'Neon Monsoon' })).toBeVisible();
     await expect(nowPlaying.locator('.np-v2-artist')).toContainText('Mira Vale');
     await expect(nowPlaying.getByText('Now Playing', { exact: true })).toBeVisible();
+    await expect(nowPlaying.getByRole('button', { name: 'Open DJ' })).toHaveCount(0);
+
+    // Volume slider drives the real audio elements (muted + volume 0 at minimum).
+    const volumeSlider = nowPlaying.locator('.np-v2-volume-slider');
+    const activeAudioState = () =>
+      page.evaluate(() => {
+        const els = (window.__visprAudio ?? []).filter((a) => Boolean(a.src) && !a.src.startsWith('data:audio/wav'));
+        return { count: els.length, muted: els.every((a) => a.muted), volume: els.map((a) => a.volume) };
+      });
+    await volumeSlider.focus();
+    await volumeSlider.press('Home');
+    await expect.poll(activeAudioState).toMatchObject({ count: 1, muted: true, volume: [0] });
+    await volumeSlider.press('End');
+    await expect.poll(activeAudioState).toMatchObject({ count: 1, muted: false, volume: [1] });
+
     await nowPlaying.getByRole('button', { name: 'Close Now Playing' }).click();
     await expect(nowPlaying).toBeHidden();
 
