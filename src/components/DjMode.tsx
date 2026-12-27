@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { BorderBeam } from 'border-beam';
 import Sortable from 'sortablejs';
 import { loadCuratedCatalog, type CuratedCatalogTrack, type CuratedSet } from '../lib/curatedCatalog';
 import { clearHookOverride, setHookOverride, useHookOverrides } from '../lib/djHookPrefs';
@@ -20,10 +21,18 @@ import { ledgerRecordPlay, track as trackEvent, trackInfo } from '../lib/analyti
 import { DEMO_TRACK_COUNT, seedDemoLibrary } from '../lib/demoLibrary';
 import { planDjSet, type DjPlanCandidate, type DjPlanResult } from '../lib/djPlanner';
 import { parseDjIntent, type DjIntent } from '../lib/djIntent';
-import { discoverSongs, discoverSourceLabel, discoverToolLabel, type DiscoverTool } from '../lib/djDiscover';
+import { discoverSongs } from '../lib/djDiscover';
 import { buildPlannedCuratedSet, mergePlannerCandidates } from '../lib/djDiscoverMap';
 import type { YouTubeSearchResult } from '../lib/youtubeSearch';
-import { ChevronLeftIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SpinnerIcon, MusicNoteIcon, TrashIcon, LockIcon, SearchIcon, CloseIcon, ShuffleIcon } from './Icons';
+import { ChevronLeftIcon, SparklesIcon, PlayIcon, PauseIcon, PrevIcon, NextIcon, SpinnerIcon, MusicNoteIcon, TrashIcon, LockIcon, SearchIcon, CloseIcon, ShuffleIcon, InfoIcon } from './Icons';
+
+type AiPlanStage = 'idle' | 'reading' | 'searching' | 'building' | 'done';
+
+const AI_PLAN_STAGES: Array<{ key: AiPlanStage; label: string }> = [
+  { key: 'reading', label: 'Reading' },
+  { key: 'searching', label: 'Searching' },
+  { key: 'building', label: 'Building' },
+];
 
 function categoryFor(id: string) {
   return DJ_CATEGORIES.find((c) => c.id === id) ?? DJ_CATEGORIES[0];
@@ -93,10 +102,10 @@ export function DjMode(): JSX.Element | null {
   const [planResult, setPlanResult] = useState<DjPlanResult | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [planIntent, setPlanIntent] = useState<DjIntent | null>(null);
+  const [planStage, setPlanStage] = useState<AiPlanStage>('idle');
+  const [aiInfoOpen, setAiInfoOpen] = useState(false);
   const [plannedSetLabel, setPlannedSetLabel] = useState<string | null>(null);
-  const [ytSearchBusy, setYtSearchBusy] = useState(false);
   const [ytResults, setYtResults] = useState<YouTubeSearchResult[]>([]);
-  const [discoverInfo, setDiscoverInfo] = useState<{ toolPlanned: DiscoverTool | ''; toolUsed: DiscoverTool | ''; toolReason: string; source: string; note: string } | null>(null);
 
   const [extraTrackIds, setExtraTrackIds] = useState<string[]>([]);
   const [libQuery, setLibQuery] = useState('');
@@ -179,10 +188,14 @@ export function DjMode(): JSX.Element | null {
 
   useEffect(() => {
     if (!djOpen) return;
-    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') closeDj(); };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      if (aiInfoOpen) { setAiInfoOpen(false); return; }
+      closeDj();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [djOpen, closeDj]);
+  }, [djOpen, aiInfoOpen, closeDj]);
 
 
 
@@ -498,10 +511,10 @@ export function DjMode(): JSX.Element | null {
     const request = planPrompt.trim();
     if (!request || planBusy) return;
     setPlanBusy(true);
+    setPlanStage('reading');
     setPlanError(null);
     setPlanResult(null);
     setYtResults([]);
-    setDiscoverInfo(null);
     try {
       // 1) Understand/validate request before any external/model call.
       const intent = parseDjIntent(request);
@@ -516,24 +529,16 @@ export function DjMode(): JSX.Element | null {
       //    when the request asks for recent/seasonal/online songs. Only single-song results are accepted.
       let externalCandidates: DjPlanCandidate[] = [];
       if (intent.needsExternalSearch) {
-        setYtSearchBusy(true);
+        setPlanStage('searching');
         const outcome = await discoverSongs(intent.searchQuery || intent.normalizedRequest, {
           request: intent.normalizedRequest,
           recency: intent.recency ?? undefined,
           limit: 8,
         });
-        setYtSearchBusy(false);
-        setDiscoverInfo({
-          toolPlanned: outcome.toolPlanned,
-          toolUsed: outcome.toolUsed,
-          toolReason: outcome.toolReason,
-          source: outcome.source,
-          note: outcome.note,
-        });
         const results = outcome.results;
         if (outcome.error) {
-          // Keep going with local/catalog planning; just show the discovery issue.
-          setPlanError('Song search unavailable: ' + outcome.error);
+          // Keep going with local/catalog planning; show one short, non-technical note.
+          setPlanError('Online search unavailable. Using saved songs.');
         } else {
           setYtResults(results);
           externalCandidates = results.map((r) => ({
@@ -551,6 +556,7 @@ export function DjMode(): JSX.Element | null {
           }));
         }
       }
+      setPlanStage('building');
 
       // 3) Build eligible candidates only from local library + repo-owned catalog (+ explicit discovery results if requested).
       const libraryCandidates: DjPlanCandidate[] = tracks.map((t) => ({
@@ -588,11 +594,11 @@ export function DjMode(): JSX.Element | null {
       // 4) Constrained planner (LLM when available, deterministic fallback otherwise).
       const result = await planDjSet({ request: intent.normalizedRequest, candidates, limit: 12, constraints: intent.constraints });
       setPlanResult(result);
+      setPlanStage('done');
       trackEvent('dj_plan_requested', { source: result.source, candidate_count: candidates.length, track_count: result.track_ids.length, used_youtube_search: intent.needsExternalSearch });
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : 'Could not plan set.');
     } finally {
-      setYtSearchBusy(false);
       setPlanBusy(false);
     }
   };
@@ -813,47 +819,66 @@ export function DjMode(): JSX.Element | null {
 
               <aside className="dj-setup" aria-label="Customize your set" style={{ display: step === 'set' ? 'none' : undefined }}>
                 {step === 'vibe' && (
-                  <section className="dj-panel" aria-label="Plan with AI (optional)">
-                    <div className="dj-panel-heading">
-                      <span className="dj-step">AI</span>
-                      <div style={{ width: '100%' }}>
-                        <h2>Plan with AI (optional)</h2>
-                        <p>Describe the set you want. Your local library and the repo-owned curated catalog are searched first. For recent, seasonal or online song requests, the agent picks a search tool (YouTube search, Google official search restricted to YouTube results, or Gemini Google Search grounding resolved to real YouTube IDs) when configured. Only individual songs are used (no hour-long compilations/playlists). It proposes tracks for review; nothing plays until you choose.</p>
+                  <BorderBeam
+                    className="dj-ai-beam"
+                    size="md"
+                    colorVariant="colorful"
+                    strength={0.9}
+                    active={planBusy}
+                    theme="dark"
+                    borderRadius={18}
+                    duration={1.8}
+                  >
+                    <section className="dj-panel dj-ai-panel" aria-label="Plan with AI (optional)">
+                      <div className="dj-panel-heading dj-ai-heading">
+                        <span className="dj-step">AI</span>
+                        <h2>Plan with AI <span className="dj-ai-optional">(optional)</span></h2>
+                        <button
+                          type="button"
+                          className="dj-ai-info-btn"
+                          aria-label="How Plan with AI works"
+                          onClick={() => setAiInfoOpen(true)}
+                        >
+                          <InfoIcon size={16} />
+                        </button>
                       </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                      <input
-                        aria-label="Describe your DJ set"
-                        value={planPrompt}
-                        onChange={(e) => setPlanPrompt(e.target.value)}
-                        placeholder="Hindi party, mostly familiar, about 30 minutes, build the energy"
-                        style={{ flex: '1 1 260px', minWidth: 0, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.06)', color: 'inherit' }}
-                      />
-                      <button type="button" className="ds-btn ds-btn-glass" onClick={() => void runAiPlan()} disabled={planBusy || !planPrompt.trim()}>
-                        {planBusy ? 'Planning...' : 'Plan with AI'}
-                      </button>
-                      {planResult && planResult.track_ids.length > 0 && <button type="button" className="ds-btn ds-btn-primary" onClick={applyAiPlan}>Apply plan</button>}
-                    </div>
-                    {planIntent && (
-                      <p className="dj-sub" style={{ marginTop: 8, opacity: 0.9 }}>
-                        Understanding: {planIntent.valid ? 'valid request' : 'invalid request'}{planIntent.constraints.language ? (' / ' + planIntent.constraints.language) : ''}{planIntent.constraints.mood ? (' / ' + planIntent.constraints.mood) : ''}{planIntent.constraints.energy ? (' / ' + planIntent.constraints.energy) : ''}{planIntent.constraints.target_minutes ? (' / ' + planIntent.constraints.target_minutes + ' min') : ''}{planIntent.needsExternalSearch ? ' / external song search enabled (agent picks YouTube, Google, or Gemini grounding)' : ' / using local library/catalog candidates'}.
-                      </p>
-                    )}
-                    {ytSearchBusy && <p className="dj-sub" style={{ marginTop: 8 }}><SpinnerIcon size={14} /> Choosing a search tool and looking up matching songs...</p>}
-                    {!ytSearchBusy && discoverInfo && (discoverInfo.toolUsed || discoverInfo.note) && (
-                      <p className="dj-sub" style={{ marginTop: 8 }}>
-                        Search tool: <strong>{discoverToolLabel(discoverInfo.toolUsed)}</strong> via {discoverSourceLabel(discoverInfo.source)}.{discoverInfo.toolReason ? ' ' + discoverInfo.toolReason : ''}{ytResults.length > 0 ? ` Returned ${ytResults.length} result(s), used only as plan candidates.` : (discoverInfo.note ? ' ' + discoverInfo.note : '')}
-                      </p>
-                    )}
-                    {planError && <p className="dj-sub" style={{ marginTop: 8, color: '#ffb4b4' }}>{planError}</p>}
-                    {planResult && (
-                      <div className="dj-sub" style={{ marginTop: 10, display: 'grid', gap: 4 }}>
-                        <div><strong>{planResult.source === 'gemini' ? 'AI plan (review before playing)' : 'Local fallback plan'}</strong> - {planResult.note}</div>
-                        <div>Interpreted constraints: {planResult.constraints.language || 'any language'} / {planResult.constraints.mood || 'any mood'} / {planResult.constraints.energy || 'any energy'} / {planResult.constraints.familiarity || 'any familiarity'}{planResult.constraints.target_minutes ? (' / ' + planResult.constraints.target_minutes + ' min') : ''}</div>
-                        <div>{planResult.track_ids.length > 0 ? <>Eligible candidates only. Selected {planResult.track_ids.length} tracks. Press <strong>Apply plan</strong> to review; playback starts only when you press Start.</> : 'No playable candidates selected. For specific/new songs, configure YOUTUBE_API_KEY (official YouTube), RAPIDAPI_KEY (YouTube fallback), GEMINI_LLM_API_KEY (Gemini Google Search grounding), or GOOGLE_API_KEY + GOOGLE_CSE_ID (official Google search), or import matching local tracks.'}</div>
+                      <div className="dj-ai-row">
+                        <input
+                          aria-label="Describe your DJ set"
+                          value={planPrompt}
+                          onChange={(e) => setPlanPrompt(e.target.value)}
+                          placeholder="Hindi party, mostly familiar, about 30 minutes, build the energy"
+                          style={{ flex: '1 1 170px', minWidth: 0, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.06)', color: 'inherit' }}
+                        />
+                        <button type="button" className="ds-btn ds-btn-glass" onClick={() => void runAiPlan()} disabled={planBusy || !planPrompt.trim()}>
+                          {planBusy ? 'Planning...' : 'Plan with AI'}
+                        </button>
+                        {planResult && planResult.track_ids.length > 0 && !planBusy && <button type="button" className="ds-btn ds-btn-primary" onClick={applyAiPlan}>Apply plan</button>}
                       </div>
-                    )}
-                  </section>
+                      {planBusy && (
+                        <div className="dj-ai-stages" role="status" aria-label="AI planning stages">
+                          {AI_PLAN_STAGES.map((stage) => {
+                            const currentIdx = AI_PLAN_STAGES.findIndex((s) => s.key === planStage);
+                            const idx = AI_PLAN_STAGES.findIndex((s) => s.key === stage.key);
+                            const state = idx < currentIdx ? 'is-done' : idx === currentIdx ? 'is-active' : '';
+                            return (
+                              <span key={stage.key} className={`dj-ai-stage ${state}`}>
+                                {stage.label}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {planError && <p className="dj-ai-error" role="alert">{planError}</p>}
+                      {planResult && !planBusy && (
+                        <p className={`dj-ai-result ${planResult.track_ids.length > 0 ? 'is-ready' : 'is-empty'}`} role="status">
+                          {planResult.track_ids.length > 0
+                            ? `${planResult.track_ids.length} ${planResult.track_ids.length === 1 ? 'track' : 'tracks'} ready`
+                            : 'No matching songs found. Try another description.'}
+                        </p>
+                      )}
+                    </section>
+                  </BorderBeam>
                 )}
                 {step === 'vibe' && (
                   <section className="dj-panel">
@@ -1275,6 +1300,34 @@ export function DjMode(): JSX.Element | null {
           </footer>
         )}
       </div>
+      {aiInfoOpen && (
+        <div className="dj-info-backdrop" onClick={() => setAiInfoOpen(false)}>
+          <div
+            className="dj-info-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="How Plan with AI works"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="dj-info-head">
+              <span className="dj-step">AI</span>
+              <h2>Plan with AI</h2>
+              <button
+                type="button"
+                className="dj-info-close"
+                aria-label="Close info"
+                onClick={() => setAiInfoOpen(false)}
+                autoFocus
+              >
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <p>Describe the set you want. Your local library and curated catalog are searched first.</p>
+            <p>For recent, seasonal or online song requests, an agent picks a search tool when configured: YouTube search, official Google search restricted to YouTube results, or Gemini Google Search grounding resolved to real YouTube IDs.</p>
+            <p>Only individual songs are used (no compilations or playlists). It proposes tracks for review; nothing plays until you choose.</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

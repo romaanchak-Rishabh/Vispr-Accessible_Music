@@ -94,4 +94,74 @@ test.describe('Vispr mobile player (iPhone)', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('DJ mode keeps mobile actions on one line, moves AI description to an info modal, and shows compact planning stages', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await installNetworkMocks(page);
+
+    let releasePlan: (() => void) | undefined;
+    await page.route('**/api/dj_plan', async (route) => {
+      await new Promise<void>((resolve) => { releasePlan = resolve; });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ plan: { track_ids: [], reasons: {} } }),
+      });
+    });
+
+    await page.goto('/');
+    await loadDemoLibrary(page);
+
+    const banner = page.locator('.home-dj-card');
+    await expect(banner).toBeVisible();
+    await banner.click();
+    const dj = page.getByRole('dialog', { name: 'DJ', exact: true });
+    await expect(dj).toBeVisible();
+    await expect(dj.locator('.dj-vinyl-intro')).toHaveCount(0, { timeout: 15_000 });
+
+    // The three steps stay on a single row.
+    const steps = dj.locator('.dj-steps .dj-step-pill');
+    await expect(steps).toHaveCount(3);
+    const stepTops = await steps.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(stepTops).size).toBe(1);
+
+    // Vibe actions ("Next: pick sets" + "Make my set now") stay on one row.
+    const vibeActions = dj.locator('.dj-step-actions .ds-btn');
+    await expect(vibeActions).toHaveCount(2);
+    const vibeTops = await vibeActions.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(vibeTops).size).toBe(1);
+
+    // The long AI description lives in a modal opened from the info icon.
+    await expect(dj.locator('.dj-ai-panel p').filter({ hasText: /Describe the set/ })).toHaveCount(0);
+    await dj.getByRole('button', { name: 'How Plan with AI works' }).click();
+    const infoModal = dj.getByRole('dialog', { name: 'How Plan with AI works' });
+    await expect(infoModal).toBeVisible();
+    await expect(infoModal).toContainText('Only individual songs are used');
+    await infoModal.getByRole('button', { name: 'Close info' }).click();
+    await expect(infoModal).toBeHidden();
+
+    // While planning: border beam active, short stages only, no verbose diagnostics.
+    await dj.getByLabel('Describe your DJ set').fill('party mix');
+    await dj.getByRole('button', { name: 'Plan with AI', exact: true }).click();
+    await expect(dj.locator('.dj-ai-stages')).toBeVisible();
+    await expect(dj.locator('.dj-ai-stage')).toHaveText(['Reading', 'Searching', 'Building']);
+    await expect(dj.locator('.dj-ai-beam')).toHaveAttribute('data-active', '');
+    await expect(dj.getByText(/Understanding:/)).toHaveCount(0);
+    await expect(dj.getByText(/Search tool:/)).toHaveCount(0);
+
+    await expect.poll(() => Boolean(releasePlan)).toBe(true);
+    releasePlan?.();
+    await expect(dj.locator('.dj-ai-stages')).toHaveCount(0);
+    await expect(dj.locator('.dj-ai-result')).toBeVisible();
+    await expect(dj.locator('.dj-ai-beam')).not.toHaveAttribute('data-active', '');
+
+    // Refine actions ("Back" + "Make my set") stay on one row too.
+    await dj.getByRole('button', { name: 'Next: pick sets' }).click();
+    const refineActions = dj.locator('.dj-step-actions .ds-btn');
+    await expect(refineActions).toHaveCount(2);
+    const refineTops = await refineActions.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(refineTops).size).toBe(1);
+
+    expect(errors).toEqual([]);
+  });
 });

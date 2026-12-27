@@ -5421,3 +5421,224 @@ body.dj-reordering * {
   .dj-step-pill, .dj-set-pill, .dj-seed-result, .dj-vinyl-action-btn, .dj-track-action-btn, .dj-drag-handle,
   .dj-overlay-v2 .dj-transport-btn, .dj-overlay-v2 .ds-btn, .dj-overlay-v2 .dj-category-card { transition: none !important; }
 }
+/* ============================================================
+   DJ AI panel, info modal, and mobile single-line controls
+   ============================================================ */
+.dj-overlay-v2 .dj-ai-beam {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: 18px;
+}
+.dj-overlay-v2 .dj-ai-panel {
+  width: 100%;
+  box-sizing: border-box;
+}
+.dj-overlay-v2 .dj-ai-heading {
+  align-items: center;
+  gap: 10px;
+}
+.dj-overlay-v2 .dj-ai-heading h2 {
+  font-size: clamp(19px, 3vw, 24px);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-weight: 900;
+}
+.dj-overlay-v2 .dj-ai-optional {
+  font-size: 0.52em;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--dj-muted, rgba(245, 242, 237, 0.72));
+  white-space: nowrap;
+}
+.dj-ai-info-btn {
+  margin-left: auto;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(245, 242, 237, 0.86);
+  cursor: pointer;
+}
+.dj-ai-info-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.dj-overlay-v2 .dj-ai-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+.dj-ai-stages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  margin-top: 2px;
+}
+.dj-ai-stage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(245, 242, 237, 0.45);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.dj-ai-stage.is-done {
+  color: rgba(245, 242, 237, 0.74);
+  background: rgba(255, 255, 255, 0.09);
+}
+.dj-ai-stage.is-active {
+  color: #fff;
+  background: color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 24%, transparent);
+  border-color: color-mix(in srgb, var(--dj-vibe, #C8FF00E6) 60%, transparent);
+  animation: dj-ai-stage-pulse 900ms ease-in-out infinite;
+}
+@keyframes dj-ai-stage-pulse {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+.dj-ai-result {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(245, 242, 237, 0.78);
+}
+.dj-ai-result.is-ready { color: #fff; }
+.dj-ai-error {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffb4b4;
+}
+
+/* Info modal */
+.dj-info-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+  background: rgba(0, 0, 0, 0.62);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.dj-info-modal {
+  width: min(440px, 100%);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 22px;
+  background: #17171f;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  color: #f5f2ed;
+  animation: dj-panel-in 240ms var(--ds-ease-out) both;
+}
+.dj-info-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.dj-info-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+.dj-info-close {
+  margin-left: auto;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f5f2ed;
+  cursor: pointer;
+}
+.dj-info-close:hover { background: rgba(255, 255, 255, 0.16); }
+.dj-info-modal p {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: rgba(245, 242, 237, 0.78);
+}
+.dj-info-modal p:last-child { margin-bottom: 0; }
+
+/* Keep the DJ stepper and sheet actions on one line on phones */
+@media (max-width: 640px) {
+  .dj-overlay-v2 .dj-steps {
+    flex-wrap: nowrap;
+    gap: 6px;
+    width: 100%;
+  }
+  .dj-overlay-v2 .dj-step-pill {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    gap: 5px;
+    padding: 8px 6px;
+    min-height: 34px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .dj-overlay-v2 .dj-step-num {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    font-size: 10px;
+  }
+  .dj-overlay-v2 .dj-step-actions {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .dj-overlay-v2 .dj-step-actions .ds-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .dj-overlay-v2 .dj-step-actions .ds-btn svg { flex-shrink: 0; }
+}
+
+@media (max-width: 380px) {
+  .dj-overlay-v2 .dj-step-pill {
+    padding: 6px 4px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .dj-overlay-v2 .dj-step-num {
+    width: 16px;
+    height: 16px;
+    font-size: 9.5px;
+  }
+  .dj-overlay-v2 .dj-step-actions .ds-btn {
+    padding: 0 8px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dj-ai-stage.is-active { animation: none !important; }
+  .dj-info-modal { animation: none !important; }
+}

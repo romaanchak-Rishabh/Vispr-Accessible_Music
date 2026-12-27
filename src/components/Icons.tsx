@@ -343,6 +343,14 @@ export const LockIcon = ({ size }: IconProps) => (
   </S>
 );
 
+export const InfoIcon = ({ size }: IconProps) => (
+  <S size={size}>
+    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
+    <path d="M12 11v5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    <circle cx="12" cy="7.8" r="1.1" fill="currentColor" />
+  </S>
+);
+
 export const CloseIcon = ({ size }: IconProps) => (
   <S size={size}>
     <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
