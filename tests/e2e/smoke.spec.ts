@@ -12,6 +12,9 @@ test.describe('Vispr smoke', () => {
   test('boot -> demo library -> real playback -> Now Playing + queue -> local DJ -> settings', async ({ page }) => {
     const errors = trackPageErrors(page);
     await installNetworkMocks(page);
+    // Simulate an unavailable curated catalog so this test exercises the local
+    // library DJ path (sessions + Start set) rather than the curated-set path.
+    await page.route('**/catalog/dj-catalog.v1.json', (route) => route.abort());
     await trackAudioElements(page);
 
     // ---------------------------------------------------------------- boot
@@ -26,7 +29,7 @@ test.describe('Vispr smoke', () => {
     for (const label of ['Listen Now', 'Browse', 'Search', 'Settings']) {
       await expect(sidebar.getByRole('button', { name: label, exact: true })).toBeVisible();
     }
-    await expect(sidebar.getByRole('button', { name: 'Open DJ to build a set from your library' })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: 'Open DJ to build a set' })).toBeVisible();
 
     // -------------------------------------------------------- demo library
     await loadDemoLibrary(page);
@@ -71,18 +74,18 @@ test.describe('Vispr smoke', () => {
     await expect(queue).toBeHidden();
 
     // ---------------------------------------------------------------- DJ
-    await sidebar.getByRole('button', { name: 'Open DJ to build a set from your library' }).click();
+    await sidebar.getByRole('button', { name: 'Open DJ to build a set' }).click();
     const dj = page.getByRole('dialog', { name: 'DJ', exact: true });
     await expect(dj).toBeVisible();
     await expect(dj).not.toContainText(/AI\s*DJ/i);
     // Optional planner may say 'Plan with AI' (explicit LLM step), but must not brand the DJ engine as AI DJ.
-    // The vinyl intro overlay clears after ~1.2s; the set builder is local because
-    // the external curated catalog is blocked by the network mock.
+    // The vinyl intro overlay clears after ~1.2s; the set builder uses the local
+    // library because the curated catalog request is aborted above.
     await expect(dj.locator('.dj-vinyl-intro')).toHaveCount(0, { timeout: 15_000 });
     await dj.getByRole('button', { name: 'Make my set now' }).click();
     const startSet = dj.getByRole('button', { name: /Start set/ });
     await expect(startSet).toBeEnabled();
-    await expect(dj.locator('.dj-stage-meta')).toContainText('local library only');
+    await expect(dj.locator('.dj-stage-meta')).toContainText('from your library');
     const djTracks = dj.locator('.dj-track-list .dj-track-main');
     expect(await djTracks.count()).toBeGreaterThan(0);
 
