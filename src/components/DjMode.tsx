@@ -770,7 +770,7 @@ export function DjMode(): JSX.Element | null {
             <span className="dj-brand-mark" aria-hidden="true"><SparklesIcon size={18} /></span>
             <div>
               <div className="dj-brand-title">DJ</div>
-              <div className="dj-brand-sub">Uses only music already in your library</div>
+              <div className="dj-brand-sub">Build a set for the moment</div>
             </div>
           </div>
 
@@ -781,7 +781,7 @@ export function DjMode(): JSX.Element | null {
             <div className="dj-empty-state">
               <div className="dj-empty-icon"><MusicNoteIcon size={38} /></div>
               <h2>{status === 'loading' ? 'Loading your library.' : 'DJ needs music to work with'}</h2>
-              <p>{status === 'loading' ? 'Your local music library is still loading.' : 'Import songs, connect your music folder, or load the demo library. DJ only mixes tracks that are already in your library.'}</p>
+              <p>{status === 'loading' ? 'Your local music library is still loading.' : 'Import songs, connect your music folder, or load the demo library. You can also start from curated sets and discovered songs.'}</p>
               <div className="dj-empty-actions">
                 <button
                   type="button"
@@ -1226,7 +1226,7 @@ export function DjMode(): JSX.Element | null {
                         <p className="dj-stage-meta">
                           {session ? `${session.trackIds.length} tracks` : 'Preparing.'}
                           {estimatedMinutes > 0 ? ` - about ${estimatedMinutes} min` : ''}
-                          {' - '}local library only
+                          {' - '}from your library
                         </p>
                       </div>
                       <div className="dj-stage-actions">
@@ -1239,15 +1239,15 @@ export function DjMode(): JSX.Element | null {
                     {isGenerating ? (
                       <ol className="dj-track-list dj-skeleton-list">{Array.from({ length: 6 }).map((_, i) => <li key={i} className="dj-track-card dj-skeleton-card"><div className="dj-skel-index" /><div className="dj-skel-art" /><div className="dj-skel-lines"><div className="dj-skel-line" /><div className="dj-skel-line short" /></div></li>)}</ol>
                     ) : !session ? (
-                      <div className="dj-empty-state"><div className="dj-empty-icon"><SparklesIcon size={36} /></div><h2>Building your set.</h2><p>DJ is picking tracks from your library.</p></div>
+                      <div className="dj-empty-state"><div className="dj-empty-icon"><SparklesIcon size={36} /></div><h2>Building your set.</h2><p>DJ is picking tracks for your set.</p></div>
                     ) : session.trackIds.length === 0 ? (
                       <div className="dj-empty-state"><div className="dj-empty-icon"><MusicNoteIcon size={36} /></div><h2>No matching tracks found</h2><p>Try a broader vibe, clear the search seed, or import more music.</p><button type="button" className="ds-btn ds-btn-glass" onClick={regenerateWithSkeleton}>Try again</button></div>
                     ) : (
                       <ol className="dj-track-list">
-                        {session.trackIds.map((id, i) => (<DjTrackCard key={id} id={id} index={i} total={session.trackIds.length} reason={session.reasons[id] ?? 'Selected from your library'} locked={controls.lockedTrackIds.includes(id)} onKeep={() => keepTrack(id)} onRemove={() => removeTrack(id)} />))}
+                        {session.trackIds.map((id, i) => (<DjTrackCard key={id} id={id} index={i} total={session.trackIds.length} reason={session.reasons[id] ?? 'Selected for your set'} locked={controls.lockedTrackIds.includes(id)} onKeep={() => keepTrack(id)} onRemove={() => removeTrack(id)} />))}
                       </ol>
                     )}
-                    <p className="dj-footnote">Why these songs: DJ uses your saved mood, genre, language, era, favourite and listening tags. It does not listen to audio or use external tracks.</p>
+                    <p className="dj-footnote">Why these songs: DJ uses your saved mood, genre, language, era, favourite and listening tags. It does not listen to audio.</p>
                   </>
                 )}
               </main>

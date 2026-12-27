@@ -55,7 +55,7 @@ export function Sidebar(): JSX.Element {
         type="button"
         className="sidebar-dj-btn"
         onClick={openDj}
-        aria-label="Open DJ to build a set from your library"
+        aria-label="Open DJ to build a set"
       >
         <span className="sidebar-dj-icon" aria-hidden="true"><SparklesIcon size={16} /></span>
         <span>

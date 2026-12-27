@@ -94,7 +94,7 @@ export function NowPlayingSheet(): JSX.Element | null {
           <div className="np-v2-empty-card">
             <QueueIcon size={38} />
             <h2>Nothing in the queue</h2>
-            <p>Pick a song from your library, or let DJ build a set from music you already own.</p>
+            <p>Pick a song from your library, or let DJ build a set for the moment.</p>
             <div className="np-v2-empty-actions">
               <button
                 className="ds-btn ds-btn-primary"

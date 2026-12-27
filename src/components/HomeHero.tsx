@@ -138,23 +138,35 @@ export function HomeHero(): JSX.Element {
           type="button"
           className="home-dj-card"
           onClick={openDj}
-          aria-label="Open DJ to build a set from your library"
+          aria-label="Open DJ to build a set"
         >
-          <span className="home-dj-orb" aria-hidden="true">
-            <SparklesIcon size={20} />
+          <span className="home-dj-banner-copy">
+            <span className="home-kicker home-dj-kicker">
+              <SparklesIcon size={13} /> DJ Mode
+            </span>
+            <strong className="home-dj-title">Build a set for the moment</strong>
+            <span className="home-dj-sub">Mix your library with curated and discovered songs.</span>
+            <span className="home-dj-cta">
+              Open DJ
+            </span>
           </span>
-          <span className="home-dj-copy">
-            <span className="home-kicker">DJ</span>
-            <strong>Build a set for the moment</strong>
-          </span>
-          <span className="home-dj-cta">
-            Open DJ
+          <span className="home-dj-banner-art" aria-hidden="true">
+            <span className="home-dj-disc">
+              <span className="home-dj-disc-grooves" />
+              <span className="home-dj-disc-label">
+                <SparklesIcon size={18} />
+              </span>
+              <span className="home-dj-disc-hole" />
+            </span>
+            <span className="home-dj-eq">
+              <span /><span /><span /><span />
+            </span>
           </span>
         </button>
       </div>
 
       <p className="home-footnote">
-        Picks come from your library. DJ uses your tags and listening history — not the audio.
+        Picks come from your library. DJ can blend your library with curated and discovered songs.
       </p>
     </section>
   );

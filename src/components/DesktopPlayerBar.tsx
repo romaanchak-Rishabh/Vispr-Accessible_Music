@@ -179,7 +179,7 @@ export function DesktopPlayerBar(): JSX.Element | null {
             className="ds-btn ds-btn-sm ds-btn-glass dp-v2-dj"
             onClick={openDj}
             aria-label="Open DJ"
-            title="Build a set from your library with DJ"
+            title="Build a set with DJ"
           >
             <SparklesIcon size={15} /> DJ
           </button>
