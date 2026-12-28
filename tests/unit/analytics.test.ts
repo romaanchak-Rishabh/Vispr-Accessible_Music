@@ -120,6 +120,10 @@ describe('analytics with a PostHog key', () => {
   });
 
   it('queues events with the identity, session and app-version properties', async () => {
+    // jsdom's default userAgent differs across platforms (Windows locally, Linux in CI).
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+    );
     const a = await loadAnalytics();
     a.setDeviceLabel('  My Phone  ');
     expect(a.getDeviceLabel()).toBe('My Phone');
@@ -139,7 +143,7 @@ describe('analytics with a PostHog key', () => {
       $lib: 'vispr-web',
       $lib_version: '1.2.2',
       app_version: '1.2.2',
-      platform: 'other',
+      platform: 'windows',
       standalone: false,
       $process_person_profile: false,
       page_path: '/',
