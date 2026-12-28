@@ -5,7 +5,7 @@ const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
 /**
  * Merge planner candidate groups with discovery (external) results first so
- * the candidate cap can never drop fresh YouTube/Google results when the
+ * the candidate cap can never drop fresh YouTube search/grounding results when the
  * library or catalog is large. Preserves order and removes duplicate IDs.
  */
 export function mergePlannerCandidates<T extends { id: string }>(

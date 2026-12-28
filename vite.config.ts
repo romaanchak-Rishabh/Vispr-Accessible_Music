@@ -49,6 +49,10 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          // TensorFlow.js + Universal Sentence Encoder are only fetched when
+          // semantic refinement is explicitly invoked; keep them out of the
+          // install-time precache so the PWA shell stays small and fast.
+          globIgnores: ['**/tfjs-*.js', '**/use-embeddings-*.js'],
           navigateFallback: '/index.html',
           cleanupOutdatedCaches: true,
           clientsClaim: true,
@@ -75,7 +79,16 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: 'es2020',
-      sourcemap: false
+      sourcemap: false,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/@tensorflow-models/')) return 'use-embeddings';
+            if (id.includes('node_modules/@tensorflow/')) return 'tfjs';
+            return undefined;
+          }
+        }
+      }
     }
   };
 });

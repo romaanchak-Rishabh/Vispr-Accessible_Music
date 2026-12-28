@@ -5,6 +5,7 @@ import { Artwork } from './Artwork';
 import { TagInput } from './TagInput';
 import { useLibrary } from '../store/library';
 import { GENRE_OPTIONS, YEAR_OPTIONS, yearToEraValue, eraToDisplayValue, formatGenre } from '../lib/tags';
+import { blobToDataUrl } from '../lib/metadata';
 import { requestGeminiMetadata, mapGeminiGenres, type GeminiMetadata } from '../lib/geminiMetadata';
 import { SONG_TYPE_OPTIONS } from '../types';
 import { SparklesIcon } from './Icons';
@@ -371,7 +372,6 @@ export function ImportConfirmSheet({ items, onConfirm, onCancel }: Props): JSX.E
   const answeredCount = () => Object.values(edits).filter((e) => e && (e.title?.trim() || e.artist?.trim() || e.artist2?.trim() || e.album?.trim() || e.genre1?.trim() || e.genre2?.trim() || e.year?.trim() || e.songType?.trim())).length;
 
   const pickArtwork = async (file: File): Promise<void> => {
-    const { blobToDataUrl } = await import('../lib/metadata');
     const dataUrl = await blobToDataUrl(file, 640);
     if (dataUrl) {
       setEdits((prev) => ({ ...prev, [item.id]: { ...prev[item.id], artwork: dataUrl } }));

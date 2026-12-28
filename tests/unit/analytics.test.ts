@@ -76,7 +76,28 @@ describe('analytics without a PostHog key (offline / owner default)', () => {
     expect(localStorage.getItem(LEDGER_KEY)).toBeNull();
     expect(localStorage.getItem('vispr-analytics-id-v1')).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
-    expect(a.getAnalyticsStatus()).toMatchObject({ configured: false, enabled: true, queued: 0 });
+    expect(a.getAnalyticsStatus()).toMatchObject({
+      configured: false,
+      enabled: true,
+      queued: 0,
+      status: 'enabled-unconfigured',
+      statusLabel: 'Enabled — waiting for configuration',
+    });
+  });
+
+  it('reports Off when opted out, and never reports ready delivery while unconfigured', async () => {
+    const a = await loadAnalytics('');
+    expect(a.getAnalyticsStatus().statusLabel).toBe('Enabled — waiting for configuration');
+    a.setAnalyticsEnabled(false);
+    expect(a.getAnalyticsStatus()).toMatchObject({ enabled: false, status: 'off', statusLabel: 'Off' });
+    // Opting back in without a key stays explicitly unconfigured (not "configured").
+    a.setAnalyticsEnabled(true);
+    expect(a.getAnalyticsStatus()).toMatchObject({
+      enabled: true,
+      status: 'enabled-unconfigured',
+      statusLabel: 'Enabled — waiting for configuration',
+    });
+    expect(localStorage.getItem(QUEUE_KEY)).toBeNull();
   });
 });
 
@@ -165,7 +186,12 @@ describe('analytics with a PostHog key', () => {
     expect(queue[0].properties.i).toBe(20);
     expect(queue[299].properties.i).toBe(319);
     expect(a.getAnalyticsStatus().queued).toBe(300);
-    expect(a.getAnalyticsStatus()).toMatchObject({ configured: true, enabled: true });
+    expect(a.getAnalyticsStatus()).toMatchObject({
+      configured: true,
+      enabled: true,
+      status: 'enabled-configured',
+      statusLabel: 'Enabled — service configured',
+    });
   });
 
   it('flushes a batch to /ingest/batch/ with the key and removes sent events', async () => {
@@ -267,10 +293,12 @@ describe('analytics with a PostHog key', () => {
     const a = await loadAnalytics();
     a.track('before_opt_out');
     expect(readQueue()).toHaveLength(1);
+    expect(a.getAnalyticsStatus()).toMatchObject({ status: 'enabled-configured', statusLabel: 'Enabled — service configured' });
     a.setAnalyticsEnabled(false);
     expect(a.isAnalyticsEnabled()).toBe(false);
     expect(localStorage.getItem('vispr-analytics-enabled-v1')).toBe('0');
     expect(localStorage.getItem(QUEUE_KEY)).toBeNull();
+    expect(a.getAnalyticsStatus()).toMatchObject({ enabled: false, status: 'off', statusLabel: 'Off', queued: 0 });
 
     a.track('blocked');
     a.trackPageView('settings');

@@ -1,6 +1,8 @@
 import type { Track, Playlist } from '../types';
 import * as db from './db';
 import { track as trackEvent } from './analytics';
+import { downloadAudioViaYtDlp } from './ytdlp';
+import { blobToDataUrl } from './metadata';
 
 export interface BackupData {
   version: 1;
@@ -159,9 +161,6 @@ export async function importLibrary(
   let skipped = 0;
   let failed = 0;
   let localSkipped = 0;
-
-  const { downloadAudioViaYtDlp } = await import('./ytdlp');
-  const { blobToDataUrl } = await import('./metadata');
 
   for (let i = 0; i < youtubeTracks.length; i++) {
     const bt = youtubeTracks[i];

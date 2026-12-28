@@ -6,6 +6,8 @@
  * saavn   — JioSaavn via the unofficial saavn API, direct CDN streams.
  */
 
+import { searchYouTube } from './ytdlp';
+
 export type MusicProvider = 'ytdlp' | 'audius' | 'saavn';
 
 export interface ProviderDef {
@@ -216,7 +218,6 @@ export async function searchProvider(
   if (provider === 'audius') return searchAudius(query, limit);
   if (provider === 'saavn') return searchSaavn(query, limit);
 
-  const { searchYouTube } = await import('./ytdlp');
   const results = await searchYouTube(server, token, query, limit);
   return results.map((r) => ({
     provider: 'ytdlp' as const,

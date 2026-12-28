@@ -450,7 +450,7 @@ def test_is_single_song_filter(title, duration, expected):
 
 
 def test_title_only_filter_uses_hard_cues_not_soft_ones():
-    # Without duration (e.g. Google CSE / client mirrors) only explicit multi-song wording is rejected.
+    # Without duration (e.g. client mirrors) only explicit multi-song wording is rejected.
     assert youtube_search.is_single_song_title('Hanuman Chalisa') is True
     assert youtube_search.is_single_song_title('Foo Fighters - Best of You') is True
     assert youtube_search.is_single_song_title('Best Of Arijit Singh 2024') is True

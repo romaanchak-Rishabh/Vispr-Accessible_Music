@@ -24,10 +24,10 @@ describe('discoverSongs client', () => {
 
   it('posts bounded query/request to /api/dj_discover and filters invalid results', async () => {
     const fetchMock = mockFetchResponse(200, {
-      tool_planned: 'google_search',
-      tool_used: 'google_search',
+      tool_planned: 'gemini_search',
+      tool_used: 'gemini_search',
       tool_reason: 'Recent release request.',
-      source: 'google_custom_search',
+      source: 'gemini_google_search',
       results: [
         { videoId: 'abcdefghijk', title: '  New Hit  ', artist: 'Artist', publishedAt: '2026-12-20T00:00:00Z', thumbnailUrl: 'https://img' },
         { videoId: 'bad', title: 'Bad ID' },
@@ -47,10 +47,10 @@ describe('discoverSongs client', () => {
     const sent = JSON.parse(String(init.body));
     expect(sent).toEqual({ query: 'latest hits', request: 'latest hits this week', recency: 'week', limit: 5 });
     expect(out.error).toBeNull();
-    expect(out.toolPlanned).toBe('google_search');
-    expect(out.toolUsed).toBe('google_search');
+    expect(out.toolPlanned).toBe('gemini_search');
+    expect(out.toolUsed).toBe('gemini_search');
     expect(out.toolReason).toBe('Recent release request.');
-    expect(out.source).toBe('google_custom_search');
+    expect(out.source).toBe('gemini_google_search');
     expect(out.results.map((r) => r.videoId)).toEqual(['abcdefghijk', 'cdefghijklm']);
     expect(out.results[0].title).toBe('New Hit');
     expect(out.results[0].source).toBe('youtube');
@@ -87,10 +87,14 @@ describe('discoverSongs client', () => {
     ]);
   });
 
-  it('normalizes unknown tool names and keeps the server error message', async () => {
-    vi.stubGlobal('fetch', mockFetchResponse(503, { error: 'Google search is not configured on the server.', tool_used: 'shell_exec' }));
+  it('normalizes unknown and removed tool names and keeps the server error message', async () => {
+    vi.stubGlobal('fetch', mockFetchResponse(503, {
+      error: 'Gemini search is not configured on the server. Set GEMINI_LLM_API_KEY.',
+      tool_used: 'google_search',
+      tool_planned: 'shell_exec',
+    }));
     const out = await discoverSongs('christmas songs');
-    expect(out.error).toBe('Google search is not configured on the server.');
+    expect(out.error).toBe('Gemini search is not configured on the server. Set GEMINI_LLM_API_KEY.');
     expect(out.toolUsed).toBe('');
     expect(out.toolPlanned).toBe('');
     expect(out.results).toEqual([]);
@@ -132,13 +136,11 @@ describe('discoverSongs client', () => {
   });
 
   it('labels tools and sources honestly', () => {
-    expect(discoverToolLabel('google_search')).toContain('Google search');
     expect(discoverToolLabel('gemini_search')).toContain('Gemini');
     expect(discoverToolLabel('youtube_search')).toBe('YouTube search');
     expect(discoverToolLabel('')).toBe('Song search');
     expect(discoverSourceLabel('youtube_data_api_v3')).toContain('official YouTube Data API v3');
     expect(discoverSourceLabel('rapidapi_youtube_search')).toContain('RapidAPI');
-    expect(discoverSourceLabel('google_custom_search')).toContain('Google Programmable Search');
     expect(discoverSourceLabel('gemini_google_search')).toContain('Gemini Google Search grounding');
     expect(discoverSourceLabel('')).toBe('unknown source');
   });

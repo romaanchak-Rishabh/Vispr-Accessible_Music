@@ -5521,6 +5521,33 @@ body.dj-reordering * {
   font-weight: 600;
   color: #ffb4b4;
 }
+.dj-catalog-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: rgba(245, 242, 237, 0.82);
+  background: rgba(255, 255, 255, 0.06);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+.dj-catalog-notice.is-loading { color: rgba(245, 242, 237, 0.72); }
+.dj-catalog-notice.is-empty { color: rgba(245, 242, 237, 0.78); }
+.dj-catalog-notice.is-error {
+  flex-wrap: wrap;
+  color: #ffd0d0;
+  background: rgba(255, 92, 92, 0.12);
+  border-color: rgba(255, 120, 120, 0.35);
+}
+.dj-catalog-notice.is-error > span { flex: 1 1 180px; min-width: 0; }
+.dj-catalog-notice .ds-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.dj-empty-state .dj-catalog-notice { width: 100%; text-align: left; }
 
 /* Info modal */
 .dj-info-backdrop {

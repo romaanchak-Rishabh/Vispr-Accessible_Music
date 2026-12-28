@@ -26,11 +26,56 @@ import { PageRouter } from './components/PageRouter';
 import { ReceiveSheet } from './components/ReceiveSheet';
 import { BatchBar } from './components/BatchBar';
 import { ChevronLeftIcon } from './components/Icons';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 function requestNotificationPermission(): void {
-  if ('Notification' in window && Notification.permission === 'default') {
-    Notification.requestPermission().catch(() => {});
+  try {
+    if ('Notification' in window && Notification.permission === 'default') {
+      // Older Safari returns undefined instead of a Promise; never throw from an effect.
+      const result = Notification.requestPermission();
+      if (result && typeof result.catch === 'function') result.catch(() => {});
+    }
+  } catch {
+    /* permission prompt is optional */
   }
+}
+
+function DjLoadingFallback(): JSX.Element {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 200,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'var(--bg-grouped, #000)',
+        color: 'var(--label-secondary, #98989f)',
+        fontSize: 15,
+      }}
+    >
+      Loading DJ…
+    </div>
+  );
+}
+
+function DjBoundary({ children }: { children: React.ReactNode }): JSX.Element {
+  return (
+    <ErrorBoundary
+      title="DJ couldn't load"
+      message="The DJ screen failed to load. Close DJ to keep listening, or reload Vispr to try again."
+      extraAction={
+        <button type="button" className="ds-btn ds-btn-glass" onClick={() => useUI.getState().closeDj()}>
+          Close DJ
+        </button>
+      }
+    >
+      {children}
+    </ErrorBoundary>
+  );
 }
 
 async function sendServerUpNotification(): Promise<void> {
@@ -222,19 +267,38 @@ export default function App(): JSX.Element {
   }, []);
 
   useEffect(() => {
-    void init().then(() => {
-      // Re-attach live track data (artwork, durations) to the restored player session
-      const { byId } = useLibrary.getState();
-      const p = usePlayer.getState();
-      const fix = (t: Track): Track => byId[t.id] ?? t;
-      if (p.queue.length > 0) {
-        usePlayer.setState({
-          queue: p.queue.map(fix),
-          originalQueue: p.originalQueue.map(fix),
-          recentlyPlayed: p.recentlyPlayed.map((e) => ({ ...e, track: byId[e.track.id] ?? e.track }))
-        });
+    let cancelled = false;
+    // If IndexedDB is unavailable or stalled (private mode, blocked storage, slow
+    // first open), fall back to the empty-library demo entry instead of leaving
+    // the first-run screen stuck on a spinner.
+    const loadingFallback = window.setTimeout(() => {
+      if (!cancelled && useLibrary.getState().status === 'loading') {
+        useLibrary.setState({ status: 'empty' });
       }
-    });
+    }, 4000);
+    void init()
+      .catch(() => {
+        if (!cancelled) useLibrary.setState({ status: 'empty' });
+      })
+      .then(() => {
+        if (cancelled) return;
+        window.clearTimeout(loadingFallback);
+        // Re-attach live track data (artwork, durations) to the restored player session
+        const { byId } = useLibrary.getState();
+        const p = usePlayer.getState();
+        const fix = (t: Track): Track => byId[t.id] ?? t;
+        if (p.queue.length > 0) {
+          usePlayer.setState({
+            queue: p.queue.map(fix),
+            originalQueue: p.originalQueue.map(fix),
+            recentlyPlayed: p.recentlyPlayed.map((e) => ({ ...e, track: byId[e.track.id] ?? e.track }))
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(loadingFallback);
+    };
   }, [init]);
 
   const title = pageTitle();
@@ -271,7 +335,11 @@ export default function App(): JSX.Element {
         )}
         {!djOpen && <QueueSheet />}
         {!djOpen && <NowPlayingSheet />}
-        <Suspense fallback={null}><DjMode /></Suspense>
+        {djOpen && (
+          <DjBoundary>
+            <Suspense fallback={<DjLoadingFallback />}><DjMode /></Suspense>
+          </DjBoundary>
+        )}
         <ActionSheet />
         <BatchBar />
         <Toast />
@@ -313,7 +381,11 @@ export default function App(): JSX.Element {
       )}
 
       {!djOpen && <NowPlayingSheet />}
-      <Suspense fallback={null}><DjMode /></Suspense>
+      {djOpen && (
+        <DjBoundary>
+          <Suspense fallback={<DjLoadingFallback />}><DjMode /></Suspense>
+        </DjBoundary>
+      )}
       {!djOpen && <QueueSheet />}
       <ActionSheet />
       <BatchBar />

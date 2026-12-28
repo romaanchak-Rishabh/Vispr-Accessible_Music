@@ -91,7 +91,7 @@ function localFallback(request: string, candidates: DjPlanCandidate[], constrain
       reasons: {},
       constraints: normalized,
       source: 'fallback',
-      note: 'No matching tracks found in your local library/catalog for this request. For specific/new songs, use a searchable request (song discovery via YouTube/Google) or import matching tracks.',
+      note: 'No matching tracks found in your local library/catalog for this request. For specific/new songs, use a searchable discovery request (YouTube/Gemini search) or import matching tracks.',
     };
   }
   const minScore = best > 0 ? 1 : 0;

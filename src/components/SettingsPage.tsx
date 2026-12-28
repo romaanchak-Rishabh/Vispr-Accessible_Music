@@ -44,11 +44,13 @@ function Row({ label, children }: { label: string; children?: React.ReactNode })
   );
 }
 
-function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }): JSX.Element {
+function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label?: string }): JSX.Element {
   return (
     <button
+      type="button"
       className={`switch${on ? ' on' : ''}`}
       role="switch"
+      aria-label={label}
       aria-checked={on}
       onClick={() => onChange(!on)}
     />
@@ -85,7 +87,7 @@ export function SettingsPage(): JSX.Element {
 
   const [analyticsOn, setAnalyticsOn] = useState(() => isAnalyticsEnabled());
   const [deviceLabel, setDeviceLabelState] = useState(() => getDeviceLabel());
-  const analyticsStatus = getAnalyticsStatus();
+  const [analyticsStatus, setAnalyticsStatus] = useState(() => getAnalyticsStatus());
 
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -166,7 +168,7 @@ export function SettingsPage(): JSX.Element {
       <SectionTitle>Playback</SectionTitle>
       <div className="group" style={{ marginTop: 0 }}>
         <Row label="Crossfade between songs">
-          <Switch on={crossfade} onChange={() => toggleCrossfade()} />
+          <Switch label="Crossfade between songs" on={crossfade} onChange={() => toggleCrossfade()} />
         </Row>
       </div>
 
@@ -174,16 +176,18 @@ export function SettingsPage(): JSX.Element {
       <div className="group" style={{ marginTop: 0 }}>
         <Row label="Anonymous analytics & daily digest">
           <Switch
+            label="Anonymous analytics & daily digest"
             on={analyticsOn}
             onChange={(v) => {
               setAnalyticsEnabled(v);
               setAnalyticsOn(v);
+              setAnalyticsStatus(getAnalyticsStatus());
             }}
           />
         </Row>
         <div style={{ padding: '12px 16px 14px', borderTop: '0.5px solid var(--separator)', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <span style={{ fontSize: 12, color: 'var(--label-secondary)', lineHeight: 1.45 }}>
-            Sends anonymous usage and listening events (random install ID, no name or email) to PostHog Cloud, and once a day a short listening digest to the app owner&apos;s Telegram. The on-device recommender never uploads your library. Turn this off to stop all analytics and delete anything queued.
+            Sends anonymous usage and listening events (random install ID, optional device label) to PostHog Cloud, and once a day a short listening digest to the app owner&apos;s Telegram. Turn this off to stop all analytics and delete queued events.
           </span>
           <input
             className="search-input"
@@ -202,11 +206,12 @@ export function SettingsPage(): JSX.Element {
           />
           <span style={{ fontSize: 11, color: 'var(--label-secondary)', lineHeight: 1.4 }}>
             Install ID: {analyticsStatus.installId.slice(0, 8)}… ·{' '}
-            {analyticsStatus.configured
-              ? analyticsStatus.enabled
-                ? `Analytics on${analyticsStatus.queued > 0 ? ` · ${analyticsStatus.queued} queued` : ''}`
-                : 'Analytics off'
-              : 'Analytics key not configured'}
+            <span role="status" aria-live="polite">
+              {analyticsStatus.statusLabel}
+              {analyticsStatus.status === 'enabled-configured' && analyticsStatus.queued > 0
+                ? ` · ${analyticsStatus.queued} queued`
+                : ''}
+            </span>
           </span>
         </div>
       </div>
@@ -214,7 +219,7 @@ export function SettingsPage(): JSX.Element {
       <SectionTitle>Import</SectionTitle>
       <div className="group" style={{ marginTop: 0 }}>
         <Row label="Confirm songs before importing">
-          <Switch on={confirmImport} onChange={setConfirmImport} />
+          <Switch label="Confirm songs before importing" on={confirmImport} onChange={setConfirmImport} />
         </Row>
         <div style={{ padding: '12px 16px 14px', borderTop: '0.5px solid var(--separator)', display: 'flex', flexDirection: 'column', gap: 8 }}>
           <span style={{ fontSize: 15 }}>Music source</span>

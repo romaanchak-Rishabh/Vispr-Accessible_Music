@@ -724,18 +724,39 @@ export function initAnalytics(): void {
  * Manual self-check / debugging helper (used by tests and the Settings page):
  * returns whether the client is configured and how many events are queued.
  */
+export type AnalyticsStatusKind = 'enabled-configured' | 'enabled-unconfigured' | 'off';
+
+export const ANALYTICS_STATUS_LABELS: Record<AnalyticsStatusKind, string> = {
+  'enabled-configured': 'Enabled — service configured',
+  'enabled-unconfigured': 'Enabled — waiting for configuration',
+  off: 'Off',
+};
+
+/** Status never implies delivery unless the service is both enabled and configured. */
+export function getAnalyticsStatusKind(configured: boolean, enabled: boolean): AnalyticsStatusKind {
+  if (!enabled) return 'off';
+  return configured ? 'enabled-configured' : 'enabled-unconfigured';
+}
+
 export function getAnalyticsStatus(): {
   configured: boolean;
   enabled: boolean;
   queued: number;
   installId: string;
   label: string;
+  status: AnalyticsStatusKind;
+  statusLabel: string;
 } {
+  const configured = Boolean(POSTHOG_KEY);
+  const enabled = isAnalyticsEnabled();
+  const status = getAnalyticsStatusKind(configured, enabled);
   return {
-    configured: Boolean(POSTHOG_KEY),
-    enabled: isAnalyticsEnabled(),
-    queued: loadQueue().length,
+    configured,
+    enabled,
+    queued: enabled && configured ? loadQueue().length : 0,
     installId: getAnalyticsInstallId(),
     label: getDeviceLabel(),
+    status,
+    statusLabel: ANALYTICS_STATUS_LABELS[status],
   };
 }

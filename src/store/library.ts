@@ -5,8 +5,9 @@ import { pickDirectory, ensurePermission, scanMusicDirectory, supportsDirectoryP
 import { useSettings } from './settings';
 import { eraToYear } from '../lib/tags';
 import { track as trackEvent, trackInfo } from '../lib/analytics';
-import type { YtItem } from '../lib/ytdlp';
-import type { MusicProvider, ProviderResult } from '../lib/providers';
+import { resolveViaYtDlp, downloadAudioViaYtDlp, type YtItem } from '../lib/ytdlp';
+import { downloadProviderTrack, providerTrackId, providerAlbum, type MusicProvider, type ProviderResult } from '../lib/providers';
+import { extractMetadata, blobToDataUrl } from '../lib/metadata';
 import {
   type QueuedImport,
   loadQueue,
@@ -367,7 +368,6 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     const newTracks: Track[] = [];
     let done = 0;
     let next = 0;
-    const { extractMetadata, blobToDataUrl } = await import('../lib/metadata');
 
     const worker = async (): Promise<void> => {
       while (next < audioFiles.length) {
@@ -440,9 +440,6 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   importYouTube: async (url, onProgress, overrides) => {
     const { ytdlpServer, ytdlpToken } = useSettings.getState();
     // Empty server = use this deployment's own /api functions (same origin).
-    const { resolveViaYtDlp, downloadAudioViaYtDlp } = await import('../lib/ytdlp');
-    const { blobToDataUrl } = await import('../lib/metadata');
-
     set({ scanning: true, scanProgress: { scanned: 0, found: 0 } });
     let items: YtItem[];
     try {
@@ -577,9 +574,6 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   },
 
   importProviderTrack: async (item, onProgress, overrides) => {
-    const { downloadProviderTrack, providerTrackId, providerAlbum } = await import('../lib/providers');
-    const { blobToDataUrl } = await import('../lib/metadata');
-
     const trackId = providerTrackId(item.provider, item.id);
     const ov = overrides?.[item.id];
 
@@ -933,9 +927,6 @@ export const useLibrary = create<LibraryState>((set, get) => ({
 
     set({ queueProcessing: true });
     const { ytdlpServer, ytdlpToken } = useSettings.getState();
-    const { downloadAudioViaYtDlp } = await import('../lib/ytdlp');
-    const { downloadProviderTrack, providerTrackId, providerAlbum } = await import('../lib/providers');
-    const { blobToDataUrl } = await import('../lib/metadata');
 
     for (const item of queue) {
       try {

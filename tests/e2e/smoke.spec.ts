@@ -98,6 +98,10 @@ test.describe('Vispr smoke', () => {
     // The vinyl intro overlay clears after ~1.2s; the set builder uses the local
     // library because the curated catalog request is aborted above.
     await expect(dj.locator('.dj-vinyl-intro')).toHaveCount(0, { timeout: 15_000 });
+    // Catalog failure is explained with a retry affordance instead of failing silently.
+    const catalogAlert = dj.getByRole('alert');
+    await expect(catalogAlert).toContainText("We couldn't load the curated sets");
+    await expect(catalogAlert.getByRole('button', { name: 'Retry' })).toBeVisible();
     await dj.getByRole('button', { name: 'Make my set now' }).click();
     const startSet = dj.getByRole('button', { name: /Start set/ });
     await expect(startSet).toBeEnabled();
@@ -127,7 +131,10 @@ test.describe('Vispr smoke', () => {
     await expect(page.getByText('Privacy', { exact: true })).toBeVisible();
     await expect(page.getByText('Anonymous analytics & daily digest', { exact: true })).toBeVisible();
     await expect(page.getByText(/Install ID: [0-9a-f]{8}…/)).toBeVisible();
-    await expect(page.getByText(/Analytics (on|off)/)).toBeVisible();
+    const analyticsSwitch = page.getByRole('switch', { name: 'Anonymous analytics & daily digest' });
+    await expect(analyticsSwitch).toHaveAttribute('aria-checked', 'true');
+    const analyticsRow = page.locator('.group').filter({ hasText: 'Anonymous analytics & daily digest' });
+    await expect(analyticsRow.getByRole('status')).toContainText('Enabled — service configured');
     const about = page.locator('.group').filter({ hasText: 'Version' });
     await expect(about).toBeVisible();
     await expect(about).toContainText('1.2.2');

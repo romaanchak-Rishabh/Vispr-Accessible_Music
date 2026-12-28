@@ -52,11 +52,12 @@ test.describe('Vispr analytics', () => {
     // Opt out in Settings: queued events are dropped and future actions are not sent.
     await openSidebarItem(page, 'Settings');
     const analyticsRow = page.locator('div.group').filter({ hasText: 'Anonymous analytics & daily digest' }).first();
-    const toggle = analyticsRow.getByRole('switch').first();
+    const toggle = analyticsRow.getByRole('switch', { name: 'Anonymous analytics & daily digest' });
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await expect(analyticsRow.getByRole('status')).toContainText('Enabled — service configured');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
-    await expect(page.getByText('Analytics off', { exact: false })).toBeVisible();
+    await expect(analyticsRow.getByRole('status')).toHaveText('Off');
 
     const ingestCountAtOptOut = network.ingest.length;
     await page.evaluate(() => localStorage.setItem('__e2e_opt_out__', '1'));
@@ -83,8 +84,11 @@ test.describe('Vispr analytics', () => {
 
     // Opt back in: the app records analytics_opt_in and can flush again.
     const ingestCountBeforeOptIn = network.ingest.length;
+    const reloadedRow = page.locator('div.group').filter({ hasText: 'Anonymous analytics & daily digest' }).first();
+    await expect(reloadedRow.getByRole('status')).toHaveText('Off');
     await toggleAfterReload.click();
     await expect(toggleAfterReload).toHaveAttribute('aria-checked', 'true');
+    await expect(reloadedRow.getByRole('status')).toContainText('Enabled — service configured');
     await expect.poll(() => ingestedEvents(network).map((e) => e.event), { timeout: 20_000 }).toContain('analytics_opt_in');
     expect(network.ingest.length).toBeGreaterThan(ingestCountBeforeOptIn);
 

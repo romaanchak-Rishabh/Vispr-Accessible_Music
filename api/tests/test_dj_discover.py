@@ -54,10 +54,6 @@ def _reset(monkeypatch):
         'YOUTUBE_API_KEY',
         'YOUTUBE_DATA_API_KEY',
         'RAPIDAPI_KEY',
-        'GOOGLE_API_KEY',
-        'GOOGLE_CSE_API_KEY',
-        'GOOGLE_CSE_ID',
-        'GOOGLE_CX',
     ):
         monkeypatch.delenv(name, raising=False)
     dj_plan._MODEL_CACHE.clear()
@@ -86,21 +82,6 @@ def _yt_stub(monkeypatch, calls, *, status=200, results=None):
         }
 
     monkeypatch.setattr(dj_discover, '_run_youtube_search', stub)
-
-
-def _google_stub(monkeypatch, calls, *, status=200, results=None):
-    def stub(query, recency, max_results):
-        calls.append(('google_search', query, recency, max_results))
-        if status != 200:
-            return status, {'error': 'Google search request was rejected by the API.'}
-        return 200, {
-            'results': results if results is not None else [
-                {'videoId': 'zyxwvutsrqp', 'title': 'Google Hit', 'artist': 'YouTube', 'publishedAt': '2026-12-20T00:00:00Z', 'thumbnailUrl': '', 'source': 'youtube'},
-            ],
-            'source': 'google_custom_search',
-        }
-
-    monkeypatch.setattr(dj_discover, '_run_google_search', stub)
 
 
 def _gemini_stub(monkeypatch, calls, *, status=200, results=None):
@@ -153,12 +134,9 @@ def test_oversized_body_rejected():
 # ── Heuristic routing ────────────────────────────────────────────────────────
 
 
-def test_seasonal_request_routes_to_youtube_even_when_google_configured(monkeypatch):
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
+def test_seasonal_request_routes_to_youtube(monkeypatch):
     calls = []
     _yt_stub(monkeypatch, calls)
-    _google_stub(monkeypatch, calls)
     status, _, body = post({'query': 'christmas songs', 'request': 'christmas songs'})
     assert status == 200
     data = json_body(body)
@@ -169,28 +147,7 @@ def test_seasonal_request_routes_to_youtube_even_when_google_configured(monkeypa
     assert [c[0] for c in calls] == ['youtube_search']
 
 
-def test_recent_request_routes_to_google_when_configured(monkeypatch):
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
-    calls = []
-    _yt_stub(monkeypatch, calls)
-    _google_stub(monkeypatch, calls)
-    status, _, body = post({
-        'query': 'famous songs',
-        'request': 'famous songs released in the last week',
-        'recency': 'week',
-    })
-    assert status == 200
-    data = json_body(body)
-    assert data['tool_planned'] == 'google_search'
-    assert data['tool_used'] == 'google_search'
-    assert data['source'] == 'google_custom_search'
-    assert data['results'][0]['videoId'] == 'zyxwvutsrqp'
-    assert [c[0] for c in calls] == ['google_search']
-    assert calls[0][2] == 'week'
-
-
-def test_recent_request_without_google_falls_back_to_youtube(monkeypatch):
+def test_recent_request_without_gemini_falls_back_to_youtube(monkeypatch):
     calls = []
     _yt_stub(monkeypatch, calls)
     status, _, body = post({'query': 'latest hits', 'request': 'trending songs released this week', 'recency': 'week'})
@@ -202,33 +159,46 @@ def test_recent_request_without_google_falls_back_to_youtube(monkeypatch):
     assert [c[0] for c in calls] == ['youtube_search']
 
 
-def test_google_empty_falls_back_to_youtube(monkeypatch):
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
+def test_google_cse_env_vars_are_ignored(monkeypatch):
+    # The Google Programmable Search JSON API was removed; stale env vars must
+    # not enable a google_search route or appear in labels/reasons.
+    assert dj_discover.TOOLS == ('youtube_search', 'gemini_search')
+    assert not hasattr(dj_discover, '_run_google_search')
+    monkeypatch.setenv('GOOGLE_API_KEY', 'legacy-key')
+    monkeypatch.setenv('GOOGLE_CSE_API_KEY', 'legacy-key')
+    monkeypatch.setenv('GOOGLE_CSE_ID', 'legacy-cx')
     calls = []
     _yt_stub(monkeypatch, calls)
-    _google_stub(monkeypatch, calls, results=[])
+    status, _, body = post({'query': 'latest hits', 'request': 'trending songs this week', 'recency': 'week'})
+    assert status == 200
+    data = json_body(body)
+    assert data['tool_planned'] == 'youtube_search'
+    assert data['tool_used'] == 'youtube_search'
+    assert 'google' not in data['tool_reason'].lower()
+    assert 'google' not in data['source'].lower()
+    assert [c[0] for c in calls] == ['youtube_search']
+
+
+def test_gemini_empty_falls_back_to_youtube(monkeypatch):
+    monkeypatch.setenv('GEMINI_LLM_API_KEY', 'test-key')
+    monkeypatch.setenv('GEMINI_MODEL', 'gemini-test')
+    calls = []
+    _yt_stub(monkeypatch, calls)
+    _gemini_stub(monkeypatch, calls, results=[])
+    # Selector call goes through urlopen; force a quota error so the heuristic picks Gemini.
+    monkeypatch.setattr(
+        dj_discover.urllib.request,
+        'urlopen',
+        lambda req, timeout=None: (_ for _ in ()).throw(urllib.error.HTTPError(req.full_url, 429, 'quota', {}, None)),
+    )
     status, _, body = post({'query': 'new hits', 'request': 'new hit songs this week', 'recency': 'week'})
     assert status == 200
     data = json_body(body)
-    assert data['tool_planned'] == 'google_search'
+    assert data['tool_planned'] == 'gemini_search'
     assert data['tool_used'] == 'youtube_search'
     assert data['source'] == 'youtube_data_api_v3'
     assert 'fell back' in data['tool_reason'].lower()
-    assert [c[0] for c in calls] == ['google_search', 'youtube_search']
-
-
-def test_google_error_falls_back_to_youtube(monkeypatch):
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
-    calls = []
-    _yt_stub(monkeypatch, calls)
-    _google_stub(monkeypatch, calls, status=502)
-    status, _, body = post({'query': 'new hits', 'request': 'top new songs last week', 'recency': 'week'})
-    assert status == 200
-    data = json_body(body)
-    assert data['tool_used'] == 'youtube_search'
-    assert [c[0] for c in calls] == ['google_search', 'youtube_search']
+    assert [c[0] for c in calls] == ['gemini_search', 'youtube_search']
 
 
 def test_both_providers_unconfigured_returns_clear_503():
@@ -240,30 +210,44 @@ def test_both_providers_unconfigured_returns_clear_503():
 
 
 def test_all_providers_failing_returns_error_without_secrets(monkeypatch):
+    monkeypatch.setenv('GEMINI_LLM_API_KEY', 'super-secret-gemini-key')
+    monkeypatch.setenv('GEMINI_MODEL', 'gemini-test')
     _yt_stub(monkeypatch, [], status=502)
-    monkeypatch.setattr(dj_discover, '_run_google_search', lambda q, r, n: (429, {'error': 'Google search is rate-limited. Try again later.'}))
-    monkeypatch.setenv('GOOGLE_API_KEY', 'super-secret-google-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
+    _gemini_stub(monkeypatch, [], status=429)
+    monkeypatch.setattr(
+        dj_discover.urllib.request,
+        'urlopen',
+        lambda req, timeout=None: (_ for _ in ()).throw(urllib.error.HTTPError(req.full_url, 429, 'quota', {}, None)),
+    )
     status, _, body = post({'query': 'new hits', 'request': 'new songs this week', 'recency': 'week'})
     assert status == 502
     text = body.decode('utf-8')
-    assert 'super-secret-google-key' not in text
-    assert 'fell back' in json_body(body)['error']
+    assert 'super-secret-gemini-key' not in text
+    err = json_body(body)['error']
+    assert 'fell back' in err
+    assert 'google_search' not in err.lower()
+    assert 'customsearch' not in err.lower()
+    assert 'GOOGLE_API_KEY' not in err
 
 
 def test_empty_from_both_providers_returns_empty_200(monkeypatch):
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
+    monkeypatch.setenv('GEMINI_LLM_API_KEY', 'test-key')
+    monkeypatch.setenv('GEMINI_MODEL', 'gemini-test')
     calls = []
     _yt_stub(monkeypatch, calls, results=[])
-    _google_stub(monkeypatch, calls, results=[])
+    _gemini_stub(monkeypatch, calls, results=[])
+    monkeypatch.setattr(
+        dj_discover.urllib.request,
+        'urlopen',
+        lambda req, timeout=None: (_ for _ in ()).throw(urllib.error.HTTPError(req.full_url, 429, 'quota', {}, None)),
+    )
     status, _, body = post({'query': 'new hits', 'request': 'top new songs this week', 'recency': 'week'})
     assert status == 200
     data = json_body(body)
     assert data['results'] == []
     assert data['source'] == 'none'
     assert data['note']
-    assert [c[0] for c in calls] == ['google_search', 'youtube_search']
+    assert [c[0] for c in calls] == ['gemini_search', 'youtube_search']
 
 
 def test_query_truncated_and_recency_validated(monkeypatch):
@@ -446,86 +430,6 @@ def test_language_mix_all_provider_failures_return_error(monkeypatch):
     assert 'unavailable' in json_body(body)['error'].lower()
 
 
-# ── Google provider parsing ──────────────────────────────────────────────────
-
-
-def test_google_provider_builds_request_and_parses_youtube_links(monkeypatch):
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
-    seen = {}
-
-    def fake_urlopen(req, timeout=None):
-        seen['url'] = req.full_url
-        return FakeResp({
-            'items': [
-                {
-                    'link': 'https://www.youtube.com/watch?v=abcdefghijk',
-                    'title': 'Fallback Title',
-                    'pagemap': {'videoobject': [{'name': '  New   Hit  ', 'uploadDate': '2026-12-21T00:00:00Z'}]},
-                },
-                {
-                    'link': 'https://www.youtube.com/watch?v=qqqqqqqqqqq',
-                    'title': 'Top 50 Christmas Songs of All Time',
-                },
-                {
-                    'link': 'https://youtu.be/bcdefghijkl',
-                    'title': 'Short Link - YouTube',
-                },
-                {
-                    'link': 'https://www.youtube.com/shorts/cdefghijklm',
-                    'title': 'Shorts Song',
-                },
-                {'link': 'https://evil.example/watch?v=zzzzzzzzzzz', 'title': 'Not YouTube'},
-                {'link': 'https://www.youtube.com/watch?v=bad', 'title': 'Bad id'},
-                {'link': 'https://www.youtube.com/watch?v=abcdefghijk', 'title': 'Duplicate'},
-                {'link': 'https://www.youtube.com/channel/abcdefghijk', 'title': 'Channel'},
-            ],
-        })
-
-    monkeypatch.setattr(dj_discover.urllib.request, 'urlopen', fake_urlopen)
-    status, obj = dj_discover._run_google_search('christmas songs', 'week', 8)
-    assert status == 200
-    assert obj['source'] == 'google_custom_search'
-    ids = [r['videoId'] for r in obj['results']]
-    assert ids == ['abcdefghijk', 'bcdefghijkl', 'cdefghijklm']
-    assert obj['results'][0]['title'] == 'New Hit'
-    assert obj['results'][1]['title'] == 'Short Link'
-    url = seen['url']
-    assert 'key=g-key' in url
-    assert 'cx=cx' in url
-    assert 'siteSearch=youtube.com' in url
-    assert 'dateRestrict=d7' in url
-    assert 'christmas+songs' in url or 'christmas%20songs' in url
-
-
-def test_google_provider_errors_are_sanitized(monkeypatch):
-    monkeypatch.setenv('GOOGLE_API_KEY', 'super-secret-google-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
-
-    def raise_http(req, timeout=None):
-        raise urllib.error.HTTPError(req.full_url, 403, 'Forbidden super-secret-google-key', {}, None)
-
-    monkeypatch.setattr(dj_discover.urllib.request, 'urlopen', raise_http)
-    status, obj = dj_discover._run_google_search('christmas songs', None, 8)
-    assert status == 502
-    assert 'super-secret-google-key' not in json.dumps(obj)
-    assert 'rejected' in obj['error']
-
-    def raise_timeout(req, timeout=None):
-        raise TimeoutError('slow super-secret-google-key')
-
-    monkeypatch.setattr(dj_discover.urllib.request, 'urlopen', raise_timeout)
-    status, obj = dj_discover._run_google_search('christmas songs', None, 8)
-    assert status == 504
-    assert 'super-secret-google-key' not in json.dumps(obj)
-
-
-def test_google_provider_missing_config_returns_503():
-    status, obj = dj_discover._run_google_search('christmas songs', None, 8)
-    assert status == 503
-    assert 'GOOGLE_API_KEY' in obj['error']
-
-
 # ── YouTube link parsing helper ──────────────────────────────────────────────
 
 
@@ -559,43 +463,46 @@ def _gemini_response(obj):
     })
 
 
-def test_llm_selector_can_pick_google_for_ambiguous_request(monkeypatch):
+def test_llm_selector_can_pick_gemini_for_recent_request(monkeypatch):
     monkeypatch.setenv('GEMINI_LLM_API_KEY', 'test-key')
     monkeypatch.setenv('GEMINI_MODEL', 'gemini-test')
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
     calls = []
-    _yt_stub(monkeypatch, calls)
-    _google_stub(monkeypatch, calls)
     seen = {}
 
     def fake_urlopen(req, timeout=None):
         seen['body'] = json.loads(req.data.decode('utf-8'))
-        return _gemini_response({'tool': 'google_search', 'query': 'christmas songs', 'reason': 'Model picked Google.'})
+        return _gemini_response({'tool': 'gemini_search', 'query': 'new hits', 'reason': 'Model picked grounding.'})
 
     monkeypatch.setattr(dj_discover.urllib.request, 'urlopen', fake_urlopen)
-    status, _, body = post({'query': 'christmas songs', 'request': 'christmas songs'})
+    monkeypatch.setattr(
+        dj_discover,
+        '_run_gemini_search',
+        lambda query, recency, max_results: (
+            calls.append(('gemini_search', query, recency, max_results)),
+            (200, {'results': [{'videoId': 'abcdefghijk', 'title': 'Fresh Song', 'artist': 'A', 'publishedAt': '', 'thumbnailUrl': '', 'source': 'youtube'}], 'source': 'gemini_google_search'}),
+        )[1],
+    )
+    status, _, body = post({'query': 'new hits', 'request': 'new songs released this week', 'recency': 'week'})
     assert status == 200
     data = json_body(body)
-    assert data['tool_planned'] == 'google_search'
-    assert data['tool_used'] == 'google_search'
-    assert data['tool_reason'] == 'Model picked Google.'
-    assert [c[0] for c in calls] == ['google_search']
+    assert data['tool_planned'] == 'gemini_search'
+    assert data['tool_used'] == 'gemini_search'
+    assert data['source'] == 'gemini_google_search'
+    assert [c[0] for c in calls] == ['gemini_search']
     # Strict schema + untrusted-data boundary for the selector prompt.
     sent = seen['body']
-    assert sent['generationConfig']['responseSchema']['properties']['tool']['enum'] == ['youtube_search', 'google_search', 'gemini_search']
-    assert 'UNTRUSTED_REQUEST_BEGIN' in sent['contents'][0]['parts'][0]['text']
+    assert sent['generationConfig']['responseSchema']['properties']['tool']['enum'] == ['youtube_search', 'gemini_search']
+    prompt_text = sent['contents'][0]['parts'][0]['text']
+    assert 'UNTRUSTED_REQUEST_BEGIN' in prompt_text
+    assert 'google_search' not in prompt_text
     assert 'tools' not in sent
 
 
 def test_llm_selector_untrusted_request_is_neutralized(monkeypatch):
     monkeypatch.setenv('GEMINI_LLM_API_KEY', 'test-key')
     monkeypatch.setenv('GEMINI_MODEL', 'gemini-test')
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
     calls = []
     _yt_stub(monkeypatch, calls)
-    _google_stub(monkeypatch, calls)
     seen = {}
 
     def fake_urlopen(req, timeout=None):
@@ -615,7 +522,7 @@ def test_llm_selector_untrusted_request_is_neutralized(monkeypatch):
     assert data['tool_used'] == 'youtube_search'
 
 
-def test_llm_selector_refuses_google_when_not_configured(monkeypatch):
+def test_llm_selector_rejects_removed_google_tool(monkeypatch):
     monkeypatch.setenv('GEMINI_LLM_API_KEY', 'test-key')
     monkeypatch.setenv('GEMINI_MODEL', 'gemini-test')
     calls = []
@@ -623,14 +530,15 @@ def test_llm_selector_refuses_google_when_not_configured(monkeypatch):
 
     def fake_urlopen(req, timeout=None):
         text = json.loads(req.data.decode('utf-8'))['contents'][0]['parts'][0]['text']
-        assert 'google_search configured: no' in text
+        assert 'google_search' not in text
         assert 'gemini_search configured: yes' in text
-        return _gemini_response({'tool': 'google_search', 'query': 'party songs', 'reason': 'Model wants google.'})
+        return _gemini_response({'tool': 'google_search', 'query': 'party songs', 'reason': 'Model wants a removed tool.'})
 
     monkeypatch.setattr(dj_discover.urllib.request, 'urlopen', fake_urlopen)
     status, _, body = post({'query': 'party songs', 'request': 'party songs'})
     assert status == 200
     data = json_body(body)
+    assert data['tool_planned'] == 'youtube_search'
     assert data['tool_used'] == 'youtube_search'
     assert [c[0] for c in calls] == ['youtube_search']
 
@@ -638,11 +546,8 @@ def test_llm_selector_refuses_google_when_not_configured(monkeypatch):
 def test_llm_selector_quota_error_cools_down_and_uses_heuristic(monkeypatch):
     monkeypatch.setenv('GEMINI_LLM_API_KEY', 'test-key')
     monkeypatch.setenv('GEMINI_MODEL', 'gemini-test')
-    monkeypatch.setenv('GOOGLE_API_KEY', 'g-key')
-    monkeypatch.setenv('GOOGLE_CSE_ID', 'cx')
     calls = []
     _yt_stub(monkeypatch, calls)
-    _google_stub(monkeypatch, calls)
     attempts = []
 
     def fake_urlopen(req, timeout=None):
@@ -654,9 +559,10 @@ def test_llm_selector_quota_error_cools_down_and_uses_heuristic(monkeypatch):
     assert status == 200
     data = json_body(body)
     # Selector 429 then heuristic picks gemini_search (key configured), whose grounding call also gets 429,
-    # so the router falls back to the configured Google search.
+    # so the router falls back to YouTube search.
     assert data['tool_planned'] == 'gemini_search'
-    assert data['tool_used'] == 'google_search'
+    assert data['tool_used'] == 'youtube_search'
+    assert data['source'] == 'youtube_data_api_v3'
     assert len(attempts) == 2
     assert dj_discover._selector_cooldown_active()
     assert dj_discover._gemini_search_cooldown_active()
@@ -855,22 +761,24 @@ def test_gemini_grounding_failure_falls_back_to_youtube(monkeypatch):
 
 
 def test_heuristic_prefers_gemini_grounding_for_recency_when_configured():
-    tool, reason = dj_discover._heuristic_choice('songs released in the last week', 'songs released in the last week', 'week', False, True)
+    tool, reason = dj_discover._heuristic_choice('songs released in the last week', 'songs released in the last week', 'week', True)
     assert tool == 'gemini_search'
     assert 'Gemini' in reason
-    seasonal, _ = dj_discover._heuristic_choice('christmas songs', 'christmas songs', None, True, True)
+    seasonal, _ = dj_discover._heuristic_choice('christmas songs', 'christmas songs', None, True)
     assert seasonal == 'youtube_search'
 
 
-@pytest.mark.parametrize('request_text,google_available,expected', [
+@pytest.mark.parametrize('request_text,gemini_available,expected', [
     ('christmas songs', True, 'youtube_search'),
     ('hindi party songs', True, 'youtube_search'),
-    ('songs released in the last week', True, 'google_search'),
+    ('songs released in the last week', True, 'gemini_search'),
     ('songs released in the last week', False, 'youtube_search'),
-    ('trending viral hits', True, 'google_search'),
-    ('latest hit songs', True, 'google_search'),
+    ('trending viral hits', True, 'gemini_search'),
+    ('latest hit songs', True, 'gemini_search'),
 ])
-def test_heuristic_choice(request_text, google_available, expected):
-    tool, reason = dj_discover._heuristic_choice(request_text, request_text, None, google_available)
+def test_heuristic_choice(request_text, gemini_available, expected):
+    tool, reason = dj_discover._heuristic_choice(request_text, request_text, None, gemini_available)
     assert tool == expected
     assert reason
+    assert 'google cse' not in reason.lower()
+    assert 'google_search' not in reason.lower()

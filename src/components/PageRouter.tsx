@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import type { JSX } from 'react';
 import { useLibrary, getFavourites, getMostListened, isAutoPlaylist, AUTO_FAVOURITES_ID, AUTO_MOST_LISTENED_ID, SMART_PLAYLISTS, isSmartPlaylist, getSmartPlaylistTracks } from '../store/library';
@@ -64,28 +65,56 @@ export function PageRouter(): JSX.Element {
     case 'mix-detail':
       return <MixDetailView mix={page} />;
     case 'settings':
-      return <SettingsPage />;
+      return (
+        <Suspense fallback={<RouteLoading />}>
+          <SettingsPage />
+        </Suspense>
+      );
     case 'wrapped':
       return <WrappedLazy />;
     case 'stats':
-      return <StatsView />;
+      return (
+        <Suspense fallback={<RouteLoading />}>
+          <StatsView />
+        </Suspense>
+      );
     case 'monthly-recap':
-      return <MonthlyRecapView />;
+      return (
+        <Suspense fallback={<RouteLoading />}>
+          <MonthlyRecapView />
+        </Suspense>
+      );
   }
 }
 
 // Listen Now lives in Views.tsx (exported as ListenNowView)
 import { ListenNowView } from './Views';
-import { SettingsPage } from './SettingsPage';
-import { StatsView } from './StatsView';
-import { WrappedView } from './WrappedView';
-import { MonthlyRecapView } from './MonthlyRecapView';
 function ListenNowLazy(): JSX.Element {
   return <ListenNowView />;
 }
 
+// Heavy secondary routes are split into their own chunks so the first screen
+// stays small; Settings/Wrapped/Stats are only fetched when opened.
+const SettingsPage = lazy(() => import('./SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const StatsView = lazy(() => import('./StatsView').then((m) => ({ default: m.StatsView })));
+const WrappedView = lazy(() => import('./WrappedView').then((m) => ({ default: m.WrappedView })));
+const MonthlyRecapView = lazy(() => import('./MonthlyRecapView').then((m) => ({ default: m.MonthlyRecapView })));
+
+function RouteLoading(): JSX.Element {
+  return (
+    <div className="empty-state" role="status" aria-live="polite">
+      <SpinnerIcon size={28} />
+      <p>Loading…</p>
+    </div>
+  );
+}
+
 function WrappedLazy(): JSX.Element {
-  return <WrappedView />;
+  return (
+    <Suspense fallback={<RouteLoading />}>
+      <WrappedView />
+    </Suspense>
+  );
 }
 
 const LIB_SECTIONS = [
