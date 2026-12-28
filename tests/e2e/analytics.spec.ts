@@ -29,17 +29,18 @@ test.describe('Vispr analytics', () => {
 
     // Play a real track so the store emits track_play and the ledger records it.
     await openSidebarItem(page, 'Songs');
-    await page.locator('.library-page .row', { hasText: 'Neon Monsoon' }).locator('button.row').first().click();
-    await expect(page.locator('.desktop-playerbar .dp-v2-title')).toHaveText('Neon Monsoon');
+    await page.locator('.library-page .row', { hasText: 'Kesariya' }).locator('button.row').first().click();
+    await expect(page.locator('.desktop-playerbar .dp-v2-title')).toHaveText('Kesariya');
     await expect(page.locator('.desktop-playerbar').getByRole('button', { name: 'Pause' })).toBeVisible({ timeout: 15_000 });
-    await waitForAudioPlaying(page);
+    await expect(page.locator('[data-testid=\"youtube-host\"]')).toBeVisible({ timeout: 25000 });
+    await expect(page.locator('[data-testid=\"yt-fake-player\"]').first()).toBeVisible({ timeout: 25000 });
 
     // Force a flush so the queued track_play reaches the mocked ingest endpoint.
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await expect.poll(() => ingestedEvents(network).map((e) => e.event), { timeout: 20_000 }).toContain('track_play');
     const trackPlay = ingestedEvents(network).find((e) => e.event === 'track_play');
-    expect(trackPlay?.properties.track_id).toBe('demo-neon-monsoon');
-    expect(trackPlay?.properties.title).toBe('Neon Monsoon');
+    expect(trackPlay?.properties.track_id).toBe('demo-kesariya');
+    expect(trackPlay?.properties.title).toBe('Kesariya');
     expect(trackPlay?.properties.context_type).toBe('collection');
 
     // Local per-day ledger is written on-device (used by the daily Telegram digest).
@@ -47,7 +48,7 @@ test.describe('Vispr analytics', () => {
     const day = ledger[todayKey()];
     expect(day).toBeTruthy();
     expect(day.plays).toBeGreaterThanOrEqual(1);
-    expect(day.tracks['demo-neon-monsoon']).toMatchObject({ title: 'Neon Monsoon', plays: 1 });
+    expect(day.tracks['demo-kesariya']).toMatchObject({ title: 'Kesariya', plays: 1 });
 
     // Opt out in Settings: queued events are dropped and future actions are not sent.
     await openSidebarItem(page, 'Settings');

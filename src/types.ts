@@ -25,6 +25,8 @@ export interface Track {
   songType?: string;
   catalogHookStartSec?: number;
   catalogHookEndSec?: number;
+  /** Official YouTube video ID for embed-backed playback (demo/catalog tracks). */
+  youtubeId?: string;
 }
 
 export type SongType = '' | 'mashup' | 'remix' | 'lofi' | 'live' | 'acoustic' | 'unplugged' | 'cover' | 'original';

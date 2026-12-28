@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+﻿import { useEffect, useRef } from 'react';
 import type { JSX } from 'react';
 
 declare global {
@@ -37,12 +37,17 @@ export function YouTubeEmbed({
   hidden = false,
   standby = false,
   crossfade = true,
+  controls = 0,
+  volume,
+  className,
   timeRef,
   seekRef,
   gesturePlayRef,
+  loadAndPlayRef,
   onEnded,
   onPlayingChange,
   onReady,
+  onError,
 }: {
   videoId: string;
   playing: boolean;
@@ -55,15 +60,23 @@ export function YouTubeEmbed({
   standby?: boolean;
   /** Fade out over the last seconds before endSec. On by default. */
   crossfade?: boolean;
+  /** Show YouTube player controls (0/1). Default 0. */
+  controls?: 0 | 1;
+  /** External volume 0..1. When provided, overrides the default 100/fade-in behavior. */
+  volume?: number;
+  className?: string;
   /** When provided, receives the live playback position each animation frame. */
   timeRef?: { current: number };
   /** When provided, populated with a function that seeks the active player. */
   seekRef?: { current: ((sec: number) => void) | null };
   /** When provided, populated with a synchronous start/unmute function for user gestures. Returns false until ready. */
   gesturePlayRef?: { current: (() => boolean) | null };
+  /** When provided, loads a new video and starts playback synchronously (gesture-safe). */
+  loadAndPlayRef?: { current: ((videoId: string, startSec?: number) => boolean) | null };
   onEnded?: () => void;
   onPlayingChange?: (playing: boolean) => void;
   onReady?: () => void;
+  onError?: (code: number) => void;
 }): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<any>(null);
@@ -73,25 +86,47 @@ export function YouTubeEmbed({
   const endSecRef = useRef(endSec);
   const onEndedRef = useRef(onEnded);
   const onPlayingChangeRef = useRef(onPlayingChange);
+  const onErrorRef = useRef(onError);
   const playingRef = useRef(playing);
   const mutedRef = useRef(muted);
   const standbyRef = useRef(standby);
   const startSecRef = useRef(startSec);
+  const volumeRef = useRef(volume);
   const prebufferTimerRef = useRef<number | undefined>(undefined);
   const prebufferStartedRef = useRef(false);
   const hasPlayedRef = useRef(false);
   const fadingOutRef = useRef(false);
   const wasStandbyRef = useRef(false);
   const crossfadeRef = useRef(crossfade);
+  const currentVideoIdRef = useRef(videoId);
 
   endSecRef.current = endSec;
   onEndedRef.current = onEnded;
   onPlayingChangeRef.current = onPlayingChange;
+  onErrorRef.current = onError;
   playingRef.current = playing;
   mutedRef.current = muted;
   standbyRef.current = standby;
   startSecRef.current = startSec;
+  volumeRef.current = volume;
   crossfadeRef.current = crossfade;
+
+  const desiredVolume = (): number => {
+    if (mutedRef.current || standbyRef.current) return 0;
+    if (typeof volumeRef.current === 'number' && Number.isFinite(volumeRef.current)) {
+      return Math.max(0, Math.min(100, Math.round(volumeRef.current * 100)));
+    }
+    return 100;
+  };
+
+  const applyDesiredVolume = (p: any): void => {
+    const v = desiredVolume();
+    try {
+      if (v <= 0) p?.mute?.();
+      else p?.unMute?.();
+      p?.setVolume?.(v);
+    } catch {}
+  };
 
   const clearPrebufferTimer = (): void => {
     if (prebufferTimerRef.current !== undefined) {
@@ -169,12 +204,13 @@ export function YouTubeEmbed({
       containerRef.current.innerHTML = '';
       const div = document.createElement('div');
       containerRef.current.appendChild(div);
+      currentVideoIdRef.current = videoId;
       playerRef.current = new window.YT.Player(div, {
         videoId,
         host: 'https://www.youtube-nocookie.com',
         playerVars: {
           autoplay: 0,
-          controls: 0,
+          controls,
           rel: 0,
           modestbranding: 1,
           playsinline: 1,
@@ -192,13 +228,7 @@ export function YouTubeEmbed({
             const p = playerRef.current;
             const startAt = Math.max(0, Math.floor(startSecRef.current || 0));
             try {
-              if (standbyRef.current || mutedRef.current) {
-                p?.mute?.();
-                p?.setVolume?.(0);
-              } else {
-                p?.unMute?.();
-                p?.setVolume?.(100);
-              }
+              applyDesiredVolume(p);
               if (startAt > 0) p?.seekTo?.(startAt, true);
             } catch {}
             if (playingRef.current) {
@@ -228,6 +258,11 @@ export function YouTubeEmbed({
               }
             }
           },
+          onError: (e: any) => {
+            if (disposedRef.current || cancelled) return;
+            const code = Number(e?.data);
+            if (Number.isFinite(code)) onErrorRef.current?.(code);
+          },
         },
       });
     })();
@@ -241,7 +276,33 @@ export function YouTubeEmbed({
         playerRef.current = null;
       }
     };
+  // Mount once; video changes are handled imperatively below to preserve the iframe/gesture context.
   // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Load a new video without destroying the iframe (keeps mobile gesture context).
+  useEffect(() => {
+    const p = playerRef.current;
+    if (!p || !readyRef.current) return;
+    if (currentVideoIdRef.current === videoId) return;
+    currentVideoIdRef.current = videoId;
+    endedGuardRef.current = false;
+    fadingOutRef.current = false;
+    hasPlayedRef.current = false;
+    prebufferStartedRef.current = false;
+    clearPrebufferTimer();
+    const startAt = Math.max(0, Math.floor(startSecRef.current || 0));
+    try {
+      if (playingRef.current) {
+        hasPlayedRef.current = true;
+        applyDesiredVolume(p);
+        p.loadVideoById?.({ videoId, startSeconds: startAt });
+      } else {
+        p.cueVideoById?.({ videoId, startSeconds: startAt });
+        if (standbyRef.current) startStandbyPrebuffer();
+        else p.pauseVideo?.();
+      }
+    } catch {}
   }, [videoId]);
 
   // play/pause (+ gentle fade-in to avoid abrupt starts)
@@ -262,6 +323,7 @@ export function YouTubeEmbed({
         }
         if (!muted) {
           try { p.unMute?.(); } catch {}
+          const externalVolume = typeof volumeRef.current === 'number' && Number.isFinite(volumeRef.current);
           // Mobile browsers only honour unmuted playback started inside a direct
           // user gesture; skip the low-volume fade-in there so audio is audible
           // immediately (and never sticks at volume 0).
@@ -270,8 +332,8 @@ export function YouTubeEmbed({
               return window.matchMedia?.('(pointer: coarse)').matches || (navigator.maxTouchPoints ?? 0) > 0;
             } catch { return false; }
           })();
-          if (touch) {
-            try { p.setVolume?.(100); } catch {}
+          if (touch || externalVolume) {
+            try { p.setVolume?.(desiredVolume()); } catch {}
           } else {
             try { p.setVolume?.(0); } catch {}
             let v = 0;
@@ -313,6 +375,15 @@ export function YouTubeEmbed({
     return () => { if (fade) window.clearInterval(fade); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, muted, standby]);
+
+  // External volume changes (main player volume slider).
+  useEffect(() => {
+    const p = playerRef.current;
+    if (!p || !readyRef.current) return;
+    if (typeof volume !== 'number') return;
+    applyDesiredVolume(p);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [volume, muted, standby]);
 
   // Re-buffer a standby track when its start point changes (hook edit / Hook-Full toggle)
   // while it stays in standby. Initial standby buffering and active->standby demotion
@@ -387,7 +458,7 @@ export function YouTubeEmbed({
           try { p.seekTo?.(startAt, true); } catch {}
         }
         p.unMute?.();
-        p.setVolume?.(100);
+        p.setVolume?.(desiredVolume() || 100);
         p.playVideo?.();
         return true;
       } catch {
@@ -399,6 +470,38 @@ export function YouTubeEmbed({
       if (gesturePlayRef.current === fn) gesturePlayRef.current = null;
     };
   }, [gesturePlayRef]);
+
+  // Expose gesture-safe load+play for track switches (mobile).
+  useEffect(() => {
+    if (!loadAndPlayRef) return;
+    const fn = (nextVideoId: string, startSec = 0): boolean => {
+      const p = playerRef.current;
+      if (!p || !readyRef.current || disposedRef.current) return false;
+      try {
+        clearPrebufferTimer();
+        endedGuardRef.current = false;
+        fadingOutRef.current = false;
+        hasPlayedRef.current = true;
+        prebufferStartedRef.current = false;
+        p.unMute?.();
+        p.setVolume?.(desiredVolume() || 100);
+        if (currentVideoIdRef.current === nextVideoId) {
+          p.seekTo?.(Math.max(0, Math.floor(startSec)), true);
+          p.playVideo?.();
+        } else {
+          currentVideoIdRef.current = nextVideoId;
+          p.loadVideoById?.({ videoId: nextVideoId, startSeconds: Math.max(0, Math.floor(startSec)) });
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    loadAndPlayRef.current = fn;
+    return () => {
+      if (loadAndPlayRef.current === fn) loadAndPlayRef.current = null;
+    };
+  }, [loadAndPlayRef]);
 
   // Expose seek for the active player (used by waveform click/drag).
   useEffect(() => {
@@ -427,7 +530,10 @@ export function YouTubeEmbed({
   useEffect(() => {
     const p = playerRef.current;
     if (!p || !readyRef.current) return;
-    try { if (muted || standby) p.mute?.(); else p.unMute?.(); } catch {}
+    try {
+      if (muted || standby) { p.mute?.(); p.setVolume?.(0); }
+      else { p.unMute?.(); p.setVolume?.(desiredVolume()); }
+    } catch {}
   }, [muted, standby]);
 
   // stop at endSec (DJ in/out) + gentle fade-out to avoid abrupt stop
@@ -448,12 +554,13 @@ export function YouTubeEmbed({
           // Crossfade turned off or OUT point was dragged later while the fade had started.
           fadingOutRef.current = false;
           if (playingRef.current && !mutedRef.current && !standbyRef.current) {
-            try { p.setVolume?.(100); } catch {}
+            try { p.setVolume?.(desiredVolume()); } catch {}
           }
         }
         if (fadeEnabled && remaining <= 4 && remaining > 0 && !endedGuardRef.current) {
           fadingOutRef.current = true;
-          const vol = Math.max(0, Math.min(100, Math.round((remaining / 4) * 100)));
+          const base = desiredVolume() || 100;
+          const vol = Math.max(0, Math.min(base, Math.round((remaining / 4) * base)));
           try { p.setVolume?.(vol); } catch {}
         }
         if (cur >= limit && !endedGuardRef.current) {
@@ -471,7 +578,7 @@ export function YouTubeEmbed({
 
   return (
     <div
-      className={hidden ? 'dj-yt-embed dj-yt-embed-hidden' : 'dj-yt-embed'}
+      className={hidden ? `dj-yt-embed dj-yt-embed-hidden ${className ?? ''}`.trim() : `dj-yt-embed ${className ?? ''}`.trim()}
       ref={containerRef}
       aria-label="YouTube player"
       aria-hidden={hidden ? 'true' : undefined}

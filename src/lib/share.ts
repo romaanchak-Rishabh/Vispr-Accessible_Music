@@ -49,7 +49,7 @@ function trackToShareTrack(track: Track): ShareTrack {
     year: track.year,
     trackNo: track.trackNo,
     duration: track.duration,
-    youtubeId: extractYoutubeId(track.id),
+    youtubeId: track.youtubeId ?? extractYoutubeId(track.id),
     fileName: track.fileName,
   };
 }
@@ -220,11 +220,17 @@ export interface ConflictItem {
 
 export function detectConflicts(incoming: ShareTrack[], existingTracks: Track[]): ConflictItem[] {
   const byId = new Map(existingTracks.map((t) => [t.id, t]));
-  const byYtId = new Map(existingTracks.filter((t) => t.id.startsWith('y-')).map((t) => [t.id.slice(2), t]));
+  const byYtId = new Map(
+    existingTracks
+      .map((t) => [t.youtubeId ?? (t.id.startsWith('y-') ? t.id.slice(2) : undefined), t] as const)
+      .filter((entry): entry is readonly [string, Track] => Boolean(entry[0]))
+      .map(([id, t]) => [id, t]),
+  );
 
   return incoming.map((inc) => {
-    const existing = inc.youtubeId
-      ? (byId.get(`y-${inc.youtubeId}`) ?? byYtId.get(inc.youtubeId))
+    const incYt = inc.youtubeId ?? extractYoutubeId(inc.id);
+    const existing = incYt
+      ? (byId.get(`y-${incYt}`) ?? byYtId.get(incYt))
       : byId.get(inc.id);
 
     if (!existing) return { incoming: inc, existing: undefined, status: 'new' as const };

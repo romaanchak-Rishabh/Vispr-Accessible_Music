@@ -10,6 +10,7 @@ import {
   track as trackEvent,
   trackInfo,
 } from '../lib/analytics';
+import { youtubeHostGesturePlay, youtubeHostLoadAndPlay, youtubeHostSeek } from '../lib/youtubeHost';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -128,6 +129,7 @@ export const usePlayer = create<PlayerState>()(
           }
         }
         const startTrack = tracks[startIndex] ?? tracks[0];
+        if (startTrack?.youtubeId) youtubeHostLoadAndPlay(startTrack.youtubeId, 0);
         set({
           queue: [...tracks],
           originalQueue: [...tracks],
@@ -174,8 +176,10 @@ export const usePlayer = create<PlayerState>()(
       togglePlay: () => {
         const st = get();
         const nextPlaying = !st.isPlaying && st.queue.length > 0;
-        set({ isPlaying: nextPlaying, playbackError: st.isPlaying ? st.playbackError : null });
         const tr = st.queue[st.index];
+        // For YouTube-backed tracks, start playback inside the same user gesture.
+        if (nextPlaying && tr?.youtubeId) youtubeHostGesturePlay();
+        set({ isPlaying: nextPlaying, playbackError: st.isPlaying ? st.playbackError : null });
         if (tr) {
           trackEvent(nextPlaying ? 'playback_resume' : 'playback_pause', {
             ...trackInfo(tr),
@@ -206,8 +210,9 @@ export const usePlayer = create<PlayerState>()(
       resume: () => {
         const st = get();
         if (st.isPlaying || st.queue.length === 0) return;
-        set({ isPlaying: true });
         const tr = st.queue[st.index];
+        if (tr?.youtubeId) youtubeHostGesturePlay();
+        set({ isPlaying: true });
         if (tr) {
           trackEvent('playback_resume', {
             ...trackInfo(tr),
@@ -226,6 +231,7 @@ export const usePlayer = create<PlayerState>()(
         if (queue.length === 0) return;
         const current = queue[index];
         if (auto && repeat === 'one') {
+          if (current?.youtubeId) { youtubeHostLoadAndPlay(current.youtubeId, 0); }
           set({ currentTime: 0, seekTo: { time: 0, nonce: Date.now() }, isPlaying: true });
           if (current) {
             trackEvent('repeat_one_restart', {
@@ -240,12 +246,16 @@ export const usePlayer = create<PlayerState>()(
         if (index < queue.length - 1) {
           const nextIndex = index + 1;
           if (!auto && current) emitSkip(st, 'next');
+          const target = queue[nextIndex];
+          if (!auto && target?.youtubeId) youtubeHostLoadAndPlay(target.youtubeId, 0);
           set({ index: nextIndex, currentTime: 0, duration: 0, isPlaying: true, seekTo: { time: 0, nonce: Date.now() } });
-          recordPlay(set, get, queue[nextIndex], { trigger: auto ? 'auto_advance' : 'next' });
+          recordPlay(set, get, target, { trigger: auto ? 'auto_advance' : 'next' });
         } else if (repeat === 'all') {
           if (!auto && current) emitSkip(st, 'next');
+          const target = queue[0];
+          if (!auto && target?.youtubeId) youtubeHostLoadAndPlay(target.youtubeId, 0);
           set({ index: 0, currentTime: 0, duration: 0, isPlaying: true, seekTo: { time: 0, nonce: Date.now() } });
-          recordPlay(set, get, queue[0], { trigger: auto ? 'auto_advance_repeat_all' : 'next_repeat_all' });
+          recordPlay(set, get, target, { trigger: auto ? 'auto_advance_repeat_all' : 'next_repeat_all' });
         } else {
           set({ isPlaying: false, currentTime: 0 });
           useUI
@@ -267,6 +277,7 @@ export const usePlayer = create<PlayerState>()(
         const current = queue[index];
         // If more than 3s into the track, restart it
         if (currentTime > 3) {
+          if (current?.youtubeId) { youtubeHostLoadAndPlay(current.youtubeId, 0); youtubeHostSeek(0); }
           set({ currentTime: 0, seekTo: { time: 0, nonce: Date.now() }, isPlaying: true });
           if (current) {
             trackEvent('track_restart', {
@@ -281,6 +292,7 @@ export const usePlayer = create<PlayerState>()(
         }
         // At the start of the first track — show toast and restart
         if (index === 0) {
+          if (current?.youtubeId) { youtubeHostLoadAndPlay(current.youtubeId, 0); youtubeHostSeek(0); }
           useUI.getState().showToast(queue.length === 1 ? 'Only song in the queue' : 'Start of queue');
           set({ currentTime: 0, seekTo: { time: 0, nonce: Date.now() }, isPlaying: true });
           return;
@@ -288,8 +300,10 @@ export const usePlayer = create<PlayerState>()(
         // Go to previous track
         const prevIndex = index - 1;
         if (current) emitSkip(st, 'previous');
+        const target = queue[prevIndex];
+        if (target?.youtubeId) youtubeHostLoadAndPlay(target.youtubeId, 0);
         set({ index: prevIndex, currentTime: 0, duration: 0, isPlaying: true, seekTo: { time: 0, nonce: Date.now() } });
-        recordPlay(set, get, queue[prevIndex], { trigger: 'previous' });
+        recordPlay(set, get, target, { trigger: 'previous' });
       },
 
       seek: (time) => {

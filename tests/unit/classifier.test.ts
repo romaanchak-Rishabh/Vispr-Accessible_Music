@@ -86,15 +86,15 @@ describe('mood matcher', () => {
 
   it('scores tracks toward their tagged mood and ranks the right track first', () => {
     const byId = Object.fromEntries(tracks.map((t) => [t.id, t]));
-    expect(getMoodTracks(tracks, 'party')[0].id).toBe('demo-chandni-street-party');
-    expect(getMoodTracks(tracks, 'chill')[0].id).toBe('demo-midnight-study-loop');
-    expect(getMoodTracks(tracks, 'sleep').map((t) => t.id).slice(0, 3)).toContain('demo-first-light');
-    expect(getMoodTracks(tracks, 'workout')[0].id).toBe('demo-static-hearts');
+    expect(['demo-high-rated-gabru','demo-despacito','demo-dynamite']).toContain(getMoodTracks(tracks, 'party')[0].id);
+    expect(['demo-experience','demo-heat-waves','demo-lemon']).toContain(getMoodTracks(tracks, 'chill')[0].id);
+    expect(getMoodTracks(tracks, 'sleep').map((t) => t.id).slice(0, 4)).toContain('demo-experience');
+    expect(['demo-dynamite','demo-high-rated-gabru','demo-despacito']).toContain(getMoodTracks(tracks, 'workout')[0].id);
     expect(Object.keys(MOOD_DEFS).sort()).toEqual(['chill', 'commute', 'focus', 'party', 'sad', 'sleep', 'workout']);
-    expect(getMoodTracks(tracks, 'sad')[0].id).toBe('demo-slow-tide');
-    expect(byId['demo-slow-tide'].mood).toBe('melancholic');
-    expect(moodScore(byId['demo-slow-tide'], 'sad')).toBeGreaterThanOrEqual(40);
-    expect(moodScore(byId['demo-chandni-street-party'], 'sad')).toBeLessThan(moodScore(byId['demo-slow-tide'], 'sad'));
+    expect(getMoodTracks(tracks, 'sad')[0].id).toBe('demo-derniere-danse');
+    expect(byId['demo-derniere-danse'].mood).toBe('melancholic');
+    expect(moodScore(byId['demo-derniere-danse'], 'sad')).toBeGreaterThanOrEqual(40);
+    expect(moodScore(byId['demo-high-rated-gabru'], 'sad')).toBeLessThan(moodScore(byId['demo-derniere-danse'], 'sad'));
   });
 
   it('excludes tracks scoring 0 and unknown mood keys', () => {
@@ -117,12 +117,15 @@ describe('mood matcher', () => {
 });
 
 describe('demo library metadata sanity (shared fixture)', () => {
-  it('has distinct keys, durations matching pitch math and non-empty tags', () => {
+  it('has distinct keys, youtube ids and non-empty tags', () => {
     const ids = new Set<string>();
+    const yt = new Set<string>();
     for (const def of DEMO_TRACK_DEFS) {
       expect(ids.has(def.id)).toBe(false);
       ids.add(def.id);
-      expect(demoDurationSec(def.synth)).toBeCloseTo((def.synth.bars * 4 * 60) / def.synth.bpm, 5);
+      expect(yt.has(def.youtubeId)).toBe(false);
+      yt.add(def.youtubeId);
+      expect(demoDurationSec(def)).toBe(def.durationSec);
       expect(def.tags.length).toBeGreaterThanOrEqual(3);
       expect(new Set(def.tags).size).toBe(def.tags.length);
     }

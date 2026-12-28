@@ -27,6 +27,7 @@ import { ReceiveSheet } from './components/ReceiveSheet';
 import { BatchBar } from './components/BatchBar';
 import { ChevronLeftIcon } from './components/Icons';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { YouTubePlayerHost } from './components/YouTubePlayerHost';
 
 function requestNotificationPermission(): void {
   try {
@@ -335,6 +336,7 @@ export default function App(): JSX.Element {
         )}
         {!djOpen && <QueueSheet />}
         {!djOpen && <NowPlayingSheet />}
+        {!djOpen && <YouTubePlayerHost />}
         {djOpen && (
           <DjBoundary>
             <Suspense fallback={<DjLoadingFallback />}><DjMode /></Suspense>
@@ -381,6 +383,7 @@ export default function App(): JSX.Element {
       )}
 
       {!djOpen && <NowPlayingSheet />}
+      {!djOpen && <YouTubePlayerHost />}
       {djOpen && (
         <DjBoundary>
           <Suspense fallback={<DjLoadingFallback />}><DjMode /></Suspense>

@@ -86,7 +86,7 @@ export async function exportLibrary(): Promise<Blob> {
     duration: t.duration,
     favouritedAt: t.favouritedAt,
     sourceType: isYouTubeTrack(t) ? 'youtube' : 'local',
-    youtubeId: extractYoutubeId(t.id),
+    youtubeId: t.youtubeId ?? extractYoutubeId(t.id),
   }));
 
   const data: BackupData = {
@@ -252,6 +252,7 @@ export async function importLibrary(
       addedAt: Date.now(),
       duration: bt.duration,
       favouritedAt: bt.favouritedAt,
+      youtubeId: bt.youtubeId,
     };
     existingTracks.push(track);
   }

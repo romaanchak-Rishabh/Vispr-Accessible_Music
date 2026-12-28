@@ -8,7 +8,7 @@ test.describe('Vispr startup', () => {
 
     await page.goto('/');
 
-    const demoButton = page.getByRole('button', { name: /Load demo library of 8 generated tracks/i });
+    const demoButton = page.getByRole('button', { name: /Load demo library of 8 real songs/i });
     const recovery = page.getByRole('alert');
     // Either first-run onboarding is usable, or a clear recoverable screen is shown.
     await expect(demoButton.or(recovery)).toBeVisible();
@@ -34,7 +34,7 @@ test.describe('Vispr startup', () => {
 
     await page.goto('/');
 
-    const demoButton = page.getByRole('button', { name: /Load demo library of 8 generated tracks/i });
+    const demoButton = page.getByRole('button', { name: /Load demo library of 8 real songs/i });
     await expect(demoButton.or(page.getByRole('alert'))).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('heading', { name: 'Listen Now' })).toBeVisible();
   });

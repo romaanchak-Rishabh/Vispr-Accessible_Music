@@ -155,24 +155,32 @@ export function NowPlayingSheet(): JSX.Element | null {
 
         <div className="np-v2-body">
           <section className="np-v2-art-column" aria-label="Album artwork">
-            <button
-              type="button"
-              className={`np-v2-art-wrap ${isPlaying ? 'is-playing' : ''}`}
-              onClick={togglePlay}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-            >
-              <Artwork
-                src={track.artwork}
-                className="np-v2-art"
-                placeholderSize={72}
-                alt={`${track.album || track.title} artwork`}
-              />
-              {loading && (
-                <span className="np-v2-art-loading" aria-hidden="true">
-                  <SpinnerIcon size={30} />
-                </span>
-              )}
-            </button>
+            {track.youtubeId ? (
+              <div className={`np-v2-art-wrap np-v2-art-wrap--youtube ${isPlaying ? 'is-playing' : ''}`}>
+                <div id="yt-now-playing-anchor" className="yt-now-playing-anchor" aria-label="YouTube player area">
+                  {/* Persistent YouTube host snaps here while Now Playing is open. */}
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={`np-v2-art-wrap ${isPlaying ? 'is-playing' : ''}`}
+                onClick={togglePlay}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                <Artwork
+                  src={track.artwork}
+                  className="np-v2-art"
+                  placeholderSize={72}
+                  alt={`${track.album || track.title} artwork`}
+                />
+                {loading && (
+                  <span className="np-v2-art-loading" aria-hidden="true">
+                    <SpinnerIcon size={30} />
+                  </span>
+                )}
+              </button>
+            )}
           </section>
 
           <section className="np-v2-main" aria-label="Playback controls">
@@ -200,6 +208,7 @@ export function NowPlayingSheet(): JSX.Element | null {
                 {track.genre1 && <span className="ds-badge">{track.genre1}</span>}
                 {track.mood && <span className="ds-badge">{track.mood}</span>}
                 {track.songType && <span className="ds-badge">{track.songType}</span>}
+                {track.youtubeId && <span className="ds-badge ds-badge-quiet">Played via YouTube</span>}
                 {queueLen > 0 && (
                   <span className="ds-badge ds-badge-quiet">
                     {index + 1} of {queueLen}
@@ -221,7 +230,12 @@ export function NowPlayingSheet(): JSX.Element | null {
                 )}
               </div>
             )}
-            {loading && (
+            {track.youtubeId && (
+              <div className="ds-inline-status yt-playback-note" role="status">
+                Official YouTube playback. An internet connection is required.
+              </div>
+            )}
+            {loading && !track.youtubeId && (
               <div className="ds-inline-status" role="status">
                 <SpinnerIcon size={14} /> Loading audio…
               </div>

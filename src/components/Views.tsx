@@ -278,10 +278,10 @@ export function EmptyLibrary(): JSX.Element {
           className="ds-btn ds-btn-primary"
           onClick={() => void loadDemoLibrary()}
           disabled={demoLoading}
-          aria-label={`Load demo library of ${DEMO_TRACK_COUNT} generated tracks`}
+          aria-label={`Load demo library of ${DEMO_TRACK_COUNT} real songs`}
         >
           {demoLoading ? <SpinnerIcon size={16} /> : <SparklesIcon size={16} />}
-          {demoLoading ? 'Preparing demo tracks…' : 'Load Demo Library'}
+          {demoLoading ? 'Loading demo songs…' : 'Load Demo Library'}
         </button>
         <button className="ds-btn ds-btn-glass" onClick={pickFilesAndTag}>
           Choose Files Instead
@@ -308,8 +308,8 @@ export function EmptyLibrary(): JSX.Element {
         </button>
       </div>
       <p className="empty-demo-note">
-        New here? Load the demo library — {DEMO_TRACK_COUNT} short original tracks, generated right in your browser.
-        Nothing is downloaded and it works offline.
+        New here? Load the demo library — {DEMO_TRACK_COUNT} real songs across genres and languages.
+        They play via the official YouTube player and need an internet connection. No account, no download, no keys.
       </p>
       <div className="empty-import-block">
         <p className="empty-import-label">Or add from a link</p>

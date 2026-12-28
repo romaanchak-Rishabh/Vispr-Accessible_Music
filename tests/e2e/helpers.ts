@@ -36,9 +36,45 @@ function parseBody(raw: string | null): unknown {
 export async function installNetworkMocks(page: Page): Promise<MockNetwork> {
   const network: MockNetwork = { ingest: [], notify: [], gemini: [], blocked: [] };
 
-  await page.route(/^https?:\/\/(?!127\.0\.0\.1:4173(?::\d+)?(?:\/|$)|generativelanguage\.googleapis\.com(?:\/|$))/, (route) => {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:4173(?::\d+)?(?:\/|$)|generativelanguage\.googleapis\.com(?:\/|$)|www\.youtube\.com\/iframe_api(?:$|\?)|www\.youtube-nocookie\.com(?:\/|$)|youtube\.com(?:\/|$))/, (route) => {
     network.blocked.push(route.request().url());
     return route.abort();
+  });
+
+  // Mock YouTube IFrame API so demo tracks (YouTube-backed) can be exercised offline.
+  await page.route('https://www.youtube.com/iframe_api', (route) => {
+    const body = `
+      (function(){
+        window.YT = window.YT || {};
+        window.YT.PlayerState = { ENDED:0, PLAYING:1, PAUSED:2, BUFFERING:3, CUED:5 };
+        window.YT.Player = function(el, opts){
+          var state = 2; var time = (opts && opts.playerVars && opts.playerVars.start) || 0; var duration = 200;
+          var listeners = opts && opts.events || {};
+          var iframe = document.createElement('div'); iframe.setAttribute('data-testid','yt-fake-player'); iframe.style.width='100%'; iframe.style.height='100%';
+          if (typeof el === 'string') { var host = document.getElementById(el); if (host) host.appendChild(iframe); } else if (el && el.appendChild) { el.appendChild(iframe); }
+          var api = {
+            playVideo: function(){ state=1; listeners.onStateChange && listeners.onStateChange({data:1}); },
+            pauseVideo: function(){ state=2; listeners.onStateChange && listeners.onStateChange({data:2}); },
+            seekTo: function(s){ time = Math.max(0, Number(s)||0); },
+            getCurrentTime: function(){ if(state===1) time += 0.25; return time; },
+            getDuration: function(){ return duration; },
+            getPlayerState: function(){ return state; },
+            mute: function(){}, unMute: function(){}, setVolume: function(){},
+            destroy: function(){ try{ iframe.remove(); }catch(e){} },
+            loadVideoById: function(arg){ var v = typeof arg==='string'?arg:(arg&&arg.videoId)||''; api.__videoId=v; time = (arg&&arg.startSeconds)||0; state=1; listeners.onStateChange && listeners.onStateChange({data:1}); },
+            cueVideoById: function(arg){ var v = typeof arg==='string'?arg:(arg&&arg.videoId)||''; api.__videoId=v; time = (arg&&arg.startSeconds)||0; state=5; },
+          };
+          setTimeout(function(){ listeners.onReady && listeners.onReady({ target: api }); }, 0);
+          return api;
+        };
+        if (typeof window.onYouTubeIframeAPIReady === 'function') window.onYouTubeIframeAPIReady();
+      })();
+    `;
+    return route.fulfill({ status: 200, contentType: 'application/javascript', body });
+  });
+
+  await page.route('https://www.youtube-nocookie.com/**', (route) => {
+    return route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body></body></html>' });
   });
 
   await page.route('https://generativelanguage.googleapis.com/**', (route) => {
@@ -144,6 +180,12 @@ export async function waitForAudioPlaying(page: Page, timeout = 25_000): Promise
     .toBe(true);
 }
 
+/** Wait until the visible/persistent YouTube host is active (demo YouTube playback). */
+export async function waitForYouTubePlaying(page: Page, timeout = 25_000): Promise<void> {
+  await expect(page.locator('[data-testid="youtube-host"]')).toBeVisible({ timeout });
+  await expect(page.locator('[data-testid="yt-fake-player"]').first()).toBeVisible({ timeout });
+}
+
 /** Today's local YYYY-MM-DD key, matching the app's daily ledger. */
 export function todayKey(): string {
   const d = new Date();
@@ -155,7 +197,7 @@ export async function loadDemoLibrary(page: Page): Promise<void> {
   const loadButton = page.getByRole('button', { name: /Load demo library/i });
   await loadButton.waitFor({ state: 'visible' });
   await loadButton.click();
-  // Seeding synthesises 8 WAV files in the browser; allow generous time on CI.
+  // Seeding demo metadata is fast; wait for the library home to render.
   await page.locator('.home-hero-v2').waitFor({ state: 'visible', timeout: 60_000 });
 }
 

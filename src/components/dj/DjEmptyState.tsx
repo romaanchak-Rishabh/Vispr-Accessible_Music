@@ -19,7 +19,7 @@ export function DjEmptyState({ libraryLoading, catalog, onClose }: DjEmptyStateP
     <div className="dj-empty-state">
       <div className="dj-empty-icon"><MusicNoteIcon size={38} /></div>
       <h2>{libraryLoading ? 'Loading your library.' : 'DJ needs music to work with'}</h2>
-      <p>{libraryLoading ? 'Your local music library is still loading.' : 'Import songs, connect your music folder, or load the demo library. You can also start from curated sets and discovered songs.'}</p>
+      <p>{libraryLoading ? 'Your local music library is still loading.' : 'Import songs, connect your music folder, or load the demo library of real songs. You can also start from curated sets and discovered songs.'}</p>
       <DjCatalogNotice catalog={catalog} />
       <div className="dj-empty-actions">
         <button

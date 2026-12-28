@@ -514,7 +514,9 @@ export function useAudioEngine(): void {
       if (!st.crossfade || !st.isPlaying || st.repeat === 'one') return;
       const dur = durationFor(a);
       if (!dur) return;
-      const currentId = st.queue[st.index]?.id;
+      const current = st.queue[st.index];
+      const currentId = current?.id;
+      if (current?.youtubeId) return;
       const curWindow = currentId ? windowFor(currentId) : null;
       const endAt = curWindow?.end != null && curWindow.end > 0 ? Math.min(dur, curWindow.end) : dur;
       const remaining = endAt - a.currentTime;
@@ -523,7 +525,7 @@ export function useAudioEngine(): void {
       if (!hasNext) return;
       const nextIndex = st.index < st.queue.length - 1 ? st.index + 1 : 0;
       const nextTrack = st.queue[nextIndex];
-      if (!nextTrack) return;
+      if (!nextTrack || nextTrack.youtubeId) return;
       void startFade(nextTrack);
     };
 
@@ -545,6 +547,31 @@ export function useAudioEngine(): void {
     const runCheck = async (): Promise<void> => {
       try {
         const st = usePlayer.getState();
+        const currentTrack = st.queue[st.index];
+        const isYouTube = Boolean(currentTrack?.youtubeId);
+
+        // YouTube-backed tracks are played by the visible YouTube host, not local audio.
+        if (isYouTube) {
+          abortFade();
+          clearPendingRetries();
+          if (st.seekTo) {
+            // Host consumes seek requests for YT tracks.
+            lastNonce = st.seekTo.nonce;
+          }
+          if (loadedFor[cur] || urls[cur] || els[cur].src) {
+            try { els[cur].pause(); } catch {}
+            els[cur].removeAttribute('src');
+            try { els[cur].load(); } catch {}
+            revokeSlot(cur);
+            loadedFor[cur] = null;
+          }
+          const other = els[cur === 0 ? 1 : 0];
+          if (!other.paused) { try { other.pause(); } catch {} }
+          if ('mediaSession' in navigator) {
+            try { navigator.mediaSession.playbackState = st.isPlaying ? 'playing' : 'paused'; } catch { /* ignore */ }
+          }
+          return;
+        }
 
         if (fading && (!st.isPlaying || st.seekTo || (st.queue[st.index]?.id ?? null) !== fadeTargetId)) {
           abortFade();

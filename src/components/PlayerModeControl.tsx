@@ -44,15 +44,38 @@ export function PlayerModeControl({ trackId, light = false, compact = false, cla
   // Subscribe so the control refreshes when background analysis finishes.
   usePlayer((s) => s.analysisVersion);
   const track = useLibrary((s) => s.byId[trackId] ?? s.tracks.find((t) => t.id === trackId));
+  const isYouTube = Boolean(track?.youtubeId);
   const info = PLAYBACK_MODE_INFO[mode];
   const nextMode = PLAYBACK_MODE_ORDER[(PLAYBACK_MODE_ORDER.indexOf(mode) + 1) % PLAYBACK_MODE_ORDER.length];
   const nextInfo = PLAYBACK_MODE_INFO[nextMode];
 
   useEffect(() => {
-    if (mode !== 'full' && track) void ensureAnalysis(track);
-  }, [mode, track]);
+    if (!isYouTube && mode !== 'full' && track) void ensureAnalysis(track);
+  }, [mode, track, isYouTube]);
 
   const hint = usePlaybackModeHint(trackId, mode);
+
+  if (isYouTube) {
+    return (
+      <div className={`mode-control-wrap ${compact ? 'compact' : ''} ${light ? 'on-artwork' : ''} ${className}`}>
+        <button
+          type="button"
+          className="mode-control mode-full"
+          disabled
+          aria-label="Playback modes unavailable for YouTube-backed tracks"
+          title="Playback modes are available for local audio files only."
+        >
+          {modeIcon('full', compact ? 15 : 18)}
+          <span className="mode-control-label">Full track</span>
+        </button>
+        {!compact && (
+          <span className="mode-hint" role="status" aria-live="polite">
+            Playback modes are available for local audio files only.
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className={`mode-control-wrap ${compact ? 'compact' : ''} ${light ? 'on-artwork' : ''} ${className}`}>

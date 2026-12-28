@@ -61,7 +61,7 @@ export function MiniPlayer(): JSX.Element | null {
             <span className="mp-v2-texts">
               <span className="mp-v2-title">{track.title}</span>
               <span className="mp-v2-artist">
-                {playbackError ? 'Playback issue — open player' : formatArtist(track)}
+                {playbackError ? 'Playback issue — open player' : track.youtubeId ? `${formatArtist(track)} · YouTube` : formatArtist(track)}
               </span>
             </span>
           </button>

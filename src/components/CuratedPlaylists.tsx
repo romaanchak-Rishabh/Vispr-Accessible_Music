@@ -113,7 +113,14 @@ function CuratedPlaylistSheet({ playlist, onClose }: { playlist: CuratedPlaylist
   const showToast = useUI((s) => s.showToast);
   const ytdlpServer = useSettings((s) => s.ytdlpServer);
   const ytdlpToken = useSettings((s) => s.ytdlpToken);
-  const existingByYt = useMemo(() => { const m = new Map<string, Track>(); for (const t of tracks) if (t.id.startsWith('y-')) m.set(t.id.slice(2), t); return m; }, [tracks]);
+  const existingByYt = useMemo(() => {
+    const m = new Map<string, Track>();
+    for (const t of tracks) {
+      const ytId = t.youtubeId ?? (t.id.startsWith('y-') ? t.id.slice(2) : undefined);
+      if (ytId) m.set(ytId, t);
+    }
+    return m;
+  }, [tracks]);
   const [selected, setSelected] = useState<Record<string, boolean>>(() => Object.fromEntries(playlist.tracks.map((t) => [t.id, !existingByYt.has(t.youtubeId)])));
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);

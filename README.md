@@ -11,7 +11,7 @@ A portfolio-grade, offline-first music app (React + TypeScript + Vite PWA) that 
 ## Try it (10 seconds)
 
 1. Open the [live demo](https://vispr.vercel.app).
-2. Click **Load Demo Library** — it generates 8 original short tracks locally in your browser (no download, no API keys, works offline).
+2. Click **Load Demo Library** — it loads 8 real songs across genres and languages (metadata + artwork bundled; playback uses the official YouTube player and needs internet). No account, no download, no keys.
 3. Play a track, open **Queue**, or open **DJ** to build a local set from your library.
 4. Optional: connect your own music folder/files, or install the app as a PWA (“Add to Home Screen”).
 
@@ -33,7 +33,7 @@ A portfolio-grade, offline-first music app (React + TypeScript + Vite PWA) that 
 
 ### Demo library (portfolio-friendly)
 - One-click **Load Demo Library** on empty Library/DJ states.
-- 8 original generated tracks (WAV synthesized in-browser) + SVG artwork, created locally at runtime.
+- 8 real demo songs (Hindi, Punjabi, English, Instrumental, Spanish, Korean, French, Japanese) with bundled metadata + SVG artwork; playback uses the official YouTube embed (no audio files bundled/downloaded).
 - No copyrighted songs/artwork and no network dependency.
 
 ### DJ (local + optional AI planner)

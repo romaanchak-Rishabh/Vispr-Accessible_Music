@@ -23,15 +23,15 @@ const QUERIES_PATH = path.join(ROOT, 'tests', 'eval', 'queries.json');
 const OUT_PATH = path.join(ROOT, 'docs', 'eval-results.json');
 
 const TRACKS = [
-  { id: 'demo-neon-monsoon', title: 'Neon Monsoon', artist: 'Mira Vale', album: 'After the Rain', genre1: 'bollywood', genre2: 'pop', mood: 'romantic', language: 'Hindi', year: 2023, tags: ['monsoon', 'duet', 'melodic', 'film'], durationSec: 212, energy: 'mid' },
-  { id: 'demo-chandni-street-party', title: 'Chandni Street Party', artist: 'Kohinoor Club', album: 'Bazaar Nights', genre1: 'punjabi', genre2: 'pop', mood: 'energetic', language: 'Punjabi', year: 2024, tags: ['dance', 'dhol', 'celebration', 'wedding'], durationSec: 198, energy: 'high' },
-  { id: 'demo-paper-satellites', title: 'Paper Satellites', artist: 'June Arcade', album: 'Small Joys', genre1: 'indie', genre2: 'pop', mood: 'upbeat', language: 'English', year: 2021, tags: ['indie', 'bright', 'guitar', 'singalong'], durationSec: 204, energy: 'mid' },
-  { id: 'demo-midnight-study-loop', title: 'Midnight Study Loop', artist: 'North Desk', album: 'Focus Tapes', genre1: 'lo-fi', genre2: 'electronic', mood: 'calm', language: 'Instrumental', year: 2020, tags: ['lofi', 'study', 'instrumental', 'late-night'], durationSec: 236, energy: 'low' },
-  { id: 'demo-golden-hour-drive', title: 'Golden Hour Drive', artist: 'Aria Lane', album: 'Open Windows', genre1: 'pop', genre2: 'indie', mood: 'feel-good', language: 'English', year: 2022, tags: ['road-trip', 'sunset', 'warm', 'easy'], durationSec: 226, energy: 'mid' },
-  { id: 'demo-static-hearts', title: 'Static Hearts', artist: 'Nova Ray', album: 'City Voltage', genre1: 'electronic', genre2: 'alternative', mood: 'intense', language: 'English', year: 2019, tags: ['synth', 'club', 'dark', 'pulse'], durationSec: 210, energy: 'high' },
-  { id: 'demo-slow-tide', title: 'Slow Tide', artist: 'Ira Sen', album: 'Salt & Silence', genre1: 'acoustic', genre2: 'folk', mood: 'melancholic', language: 'English', year: 2018, tags: ['acoustic', 'sad', 'night', 'soft'], durationSec: 242, energy: 'low' },
-  { id: 'demo-first-light', title: 'First Light', artist: 'Kavi', album: 'Morning Room', genre1: 'ambient', genre2: 'acoustic', mood: 'peaceful', language: 'Instrumental', year: 2025, tags: ['ambient', 'piano', 'fresh', 'calm'], durationSec: 248, energy: 'low' },
-];
+  { id: 'demo-kesariya', title: 'Kesariya', artist: 'Arijit Singh', album: 'Brahmastra', genre1: 'bollywood', genre2: 'pop', mood: 'romantic', language: 'Hindi', year: 2022, tags: ['bollywood','romantic','hindi','film','love'], durationSec: 172, energy: 'mid' },
+  { id: 'demo-high-rated-gabru', title: 'High Rated Gabru', artist: 'Guru Randhawa', album: 'High Rated Gabru', genre1: 'punjabi', genre2: 'pop', mood: 'party', language: 'Punjabi', year: 2017, tags: ['punjabi','party','dance','pop','upbeat'], durationSec: 216, energy: 'high' },
+  { id: 'demo-heat-waves', title: 'Heat Waves', artist: 'Glass Animals', album: 'Dreamland', genre1: 'indie', genre2: 'pop', mood: 'nostalgic', language: 'English', year: 2020, tags: ['indie','pop','dreamy','nostalgic','english'], durationSec: 235, energy: 'mid' },
+  { id: 'demo-experience', title: 'Experience', artist: 'Ludovico Einaudi', album: 'In a Time Lapse', genre1: 'ambient', genre2: 'classical', mood: 'calm', language: 'Instrumental', year: 2013, tags: ['ambient','classical','instrumental','piano','focus','calm'], durationSec: 382, energy: 'low' },
+  { id: 'demo-despacito', title: 'Despacito', artist: 'Luis Fonsi & Daddy Yankee', album: 'Despacito', genre1: 'reggaeton', genre2: 'latin', mood: 'upbeat', language: 'Spanish', year: 2017, tags: ['latin','reggaeton','spanish','dance','party','summer'], durationSec: 282, energy: 'high' },
+  { id: 'demo-dynamite', title: 'Dynamite', artist: 'BTS', album: 'BE', genre1: 'korean', genre2: 'pop', mood: 'energetic', language: 'Korean', year: 2020, tags: ['k-pop','korean','dance','pop','energetic','upbeat'], durationSec: 223, energy: 'high' },
+  { id: 'demo-derniere-danse', title: 'Dernière danse', artist: 'Indila', album: 'Mini World', genre1: 'pop', genre2: 'acoustic', mood: 'melancholic', language: 'French', year: 2013, tags: ['french','pop','melancholic','emotional','sad'], durationSec: 215, energy: 'low' },
+  { id: 'demo-lemon', title: 'Lemon', artist: 'Kenshi Yonezu', album: 'BOOTLEG', genre1: 'japanese', genre2: 'pop', mood: 'bittersweet', language: 'Japanese', year: 2018, tags: ['j-pop','japanese','bittersweet','melodic','nostalgic'], durationSec: 274, energy: 'mid' },
+]
 
 const MOOD_HINTS = {
   party: ['party', 'dance', 'club', 'celebration', 'wedding', 'bhangra', 'dhol', 'upbeat', 'desi'],

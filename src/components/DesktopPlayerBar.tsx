@@ -75,7 +75,7 @@ export function DesktopPlayerBar(): JSX.Element | null {
             <span className="dp-v2-texts">
               <span className="dp-v2-title">{track.title}</span>
               <span className="dp-v2-artist">
-                {playbackError ? 'Playback issue' : formatArtist(track)}
+                {playbackError ? 'Playback issue' : track.youtubeId ? `${formatArtist(track)} · YouTube` : formatArtist(track)}
               </span>
             </span>
           </button>
