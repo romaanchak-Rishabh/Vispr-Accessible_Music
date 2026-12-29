@@ -12,7 +12,7 @@ import { Artwork } from './Artwork';
 import { PlaylistArtwork } from './PlaylistArtwork';
 import { EmptyLibrary } from './Views';
 import { ImportBar } from './ImportBar';
-import { ChevronRightIcon, PlusCircleIcon, EllipsisIcon, ShuffleIcon, PlayIcon, SparklesIcon, ShareIcon, SpinnerIcon } from './Icons';
+import { ChevronRightIcon, PlusCircleIcon, EllipsisIcon, ShuffleIcon, PlayIcon, SparklesIcon, ShareIcon, SpinnerIcon, MagnifyingGlassIcon } from './Icons';
 import { getRecommendations, getSmartRecommendations, type Recommendation } from '../lib/recommender';
 import { getTrackProfile } from '../lib/classifier';
 import { formatGenre } from '../lib/tags';
@@ -575,6 +575,101 @@ function AlbumGridCard({ album }: { album: Album }): JSX.Element {
   );
 }
 
+interface BrowseFilterOption {
+  value: string;
+  label: string;
+  count: number;
+}
+
+function BrowseFilterSection({
+  title,
+  options,
+  selected,
+  onToggle,
+}: {
+  title: string;
+  options: BrowseFilterOption[];
+  selected: Set<string>;
+  onToggle: (value: string) => void;
+}): JSX.Element {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (searchOpen) inputRef.current?.focus();
+  }, [searchOpen]);
+
+  const q = query.trim().toLowerCase();
+  const visible = q
+    ? options.filter((o) => o.label.toLowerCase().includes(q))
+    : options;
+
+  const toggleSearch = (): void => {
+    if (searchOpen) setQuery('');
+    setSearchOpen((v) => !v);
+  };
+
+  return (
+    <section className="browse-filter-section" aria-label={title}>
+      <div className="browse-filter-head">
+        <h2 className="section-header">{title}</h2>
+        <button
+          type="button"
+          className={`ds-icon-btn browse-filter-search-btn${searchOpen ? ' is-on' : ''}`}
+          aria-label={searchOpen ? `Close ${title} search` : `Search ${title}`}
+          aria-expanded={searchOpen}
+          onClick={toggleSearch}
+        >
+          <MagnifyingGlassIcon size={18} />
+        </button>
+      </div>
+      {searchOpen && (
+        <div className="browse-filter-search">
+          <div className="search-wrap-rel">
+            <span className="search-icon-abs" aria-hidden="true">
+              <MagnifyingGlassIcon size={15} />
+            </span>
+            <input
+              ref={inputRef}
+              type="search"
+              className="search-input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setQuery('');
+                  setSearchOpen(false);
+                }
+              }}
+              placeholder={`Search ${title.toLowerCase()}`}
+              aria-label={`Search ${title}`}
+            />
+          </div>
+        </div>
+      )}
+      <div className="chips browse-chip-row" role="group" aria-label={`${title} filters`}>
+        {visible.length === 0 ? (
+          <span className="browse-chip-empty">No matches</span>
+        ) : (
+          visible.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              className="chip"
+              aria-pressed={selected.has(o.value)}
+              style={selected.has(o.value) ? { background: 'var(--accent)', color: '#fff' } : undefined}
+              onClick={() => onToggle(o.value)}
+            >
+              {o.label} <span style={{ opacity: 0.6, fontSize: 11 }}>({o.count})</span>
+            </button>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}
+
 function BrowseView(): JSX.Element {
   const status = useLibrary((s) => s.status);
   const albums = useLibrary((s) => s.albums);
@@ -679,75 +774,81 @@ function BrowseView(): JSX.Element {
     );
   }
 
-  const chipStyle = (active: boolean): React.CSSProperties => ({
-    cursor: 'pointer',
-    ...(active ? { background: 'var(--accent)', color: '#fff' } : {}),
-  });
+  const genreOptions = useMemo<BrowseFilterOption[]>(
+    () => [...genres.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([g, count]) => ({ value: g.toLowerCase(), label: formatGenre(g), count })),
+    [genres]
+  );
+
+  const decadeOptions = useMemo<BrowseFilterOption[]>(
+    () => [...decades.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([d, count]) => ({ value: d, label: d, count })),
+    [decades]
+  );
+
+  const languageOptions = useMemo<BrowseFilterOption[]>(
+    () => [...languages.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([l, count]) => ({
+        value: l.toLowerCase(),
+        label: l.charAt(0).toUpperCase() + l.slice(1).toLowerCase(),
+        count,
+      })),
+    [languages]
+  );
+
+  const songTypeOptions = useMemo<BrowseFilterOption[]>(
+    () => [...songTypes.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([s, count]) => ({
+        value: s.toLowerCase(),
+        label: s.charAt(0).toUpperCase() + s.slice(1),
+        count,
+      })),
+    [songTypes]
+  );
 
   return (
     <div className="fade-page">
       <h1 className="large-title">Browse</h1>
       <CuratedPlaylistsSection />
 
-      {genres.size > 0 && (
-        <>
-          <h2 className="section-header" style={{ paddingTop: 4 }}>Genres</h2>
-          <div className="chips" style={{ paddingTop: 0 }}>
-            {[...genres.entries()]
-              .sort((a, b) => b[1] - a[1])
-              .slice(0, 8)
-              .map(([g, count]) => (
-                <button key={g} className="chip" style={chipStyle(filterGenres.has(g.toLowerCase()))} onClick={() => toggleFilter(setFilterGenres, g.toLowerCase())}>
-                  {formatGenre(g)} <span style={{ opacity: 0.6, fontSize: 11 }}>({count})</span>
-                </button>
-              ))}
-          </div>
-        </>
+      {genreOptions.length > 0 && (
+        <BrowseFilterSection
+          title="Genres"
+          options={genreOptions}
+          selected={filterGenres}
+          onToggle={(value) => toggleFilter(setFilterGenres, value)}
+        />
       )}
 
-      {decades.size > 0 && (
-        <>
-          <h2 className="section-header">By Decade</h2>
-          <div className="chips" style={{ paddingTop: 0 }}>
-            {[...decades.entries()]
-              .sort((a, b) => b[0].localeCompare(a[0]))
-              .map(([d, count]) => (
-                <button key={d} className="chip" style={chipStyle(filterDecades.has(d))} onClick={() => toggleFilter(setFilterDecades, d)}>
-                  {d} <span style={{ opacity: 0.6, fontSize: 11 }}>({count})</span>
-                </button>
-              ))}
-          </div>
-        </>
+      {decadeOptions.length > 0 && (
+        <BrowseFilterSection
+          title="By Decade"
+          options={decadeOptions}
+          selected={filterDecades}
+          onToggle={(value) => toggleFilter(setFilterDecades, value)}
+        />
       )}
 
-      {languages.size > 0 && (
-        <>
-          <h2 className="section-header">By Language</h2>
-          <div className="chips" style={{ paddingTop: 0 }}>
-            {[...languages.entries()]
-              .sort((a, b) => b[1] - a[1])
-              .map(([l, count]) => (
-                <button key={l} className="chip" style={chipStyle(filterLanguages.has(l.toLowerCase()))} onClick={() => toggleFilter(setFilterLanguages, l.toLowerCase())}>
-                  {l.charAt(0).toUpperCase() + l.slice(1).toLowerCase()} <span style={{ opacity: 0.6, fontSize: 11 }}>({count})</span>
-                </button>
-              ))}
-          </div>
-        </>
+      {languageOptions.length > 0 && (
+        <BrowseFilterSection
+          title="By Language"
+          options={languageOptions}
+          selected={filterLanguages}
+          onToggle={(value) => toggleFilter(setFilterLanguages, value)}
+        />
       )}
 
-      {songTypes.size > 0 && (
-        <>
-          <h2 className="section-header">By Type</h2>
-          <div className="chips" style={{ paddingTop: 0 }}>
-            {[...songTypes.entries()]
-              .sort((a, b) => b[1] - a[1])
-              .map(([s, count]) => (
-                <button key={s} className="chip" style={chipStyle(filterSongTypes.has(s.toLowerCase()))} onClick={() => toggleFilter(setFilterSongTypes, s.toLowerCase())}>
-                  {s.charAt(0).toUpperCase() + s.slice(1)} <span style={{ opacity: 0.6, fontSize: 11 }}>({count})</span>
-                </button>
-              ))}
-          </div>
-        </>
+      {songTypeOptions.length > 0 && (
+        <BrowseFilterSection
+          title="By Type"
+          options={songTypeOptions}
+          selected={filterSongTypes}
+          onToggle={(value) => toggleFilter(setFilterSongTypes, value)}
+        />
       )}
 
       <h2 className="section-header">

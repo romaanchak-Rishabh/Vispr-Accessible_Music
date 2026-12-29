@@ -3948,6 +3948,73 @@
   transform: scale(0.96);
 }
 
+/* Browse: compact filter sections with search + horizontal pill rows */
+.browse-filter-section {
+  display: block;
+}
+
+.browse-filter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px 4px;
+}
+
+.browse-filter-head .section-header {
+  padding: 0;
+}
+
+.browse-filter-search-btn {
+  width: 34px;
+  height: 34px;
+  margin-right: -6px;
+}
+
+.browse-filter-search {
+  padding: 2px 16px 4px;
+}
+
+.browse-filter-search .search-wrap-rel {
+  max-width: 420px;
+}
+
+.browse-filter-search .search-icon-abs {
+  left: 12px;
+  display: inline-flex;
+}
+
+.browse-filter-search .search-input {
+  padding: 8px 12px 8px 32px;
+  font-size: 14px;
+  border-radius: 10px;
+  background: var(--fill-1);
+}
+
+.browse-chip-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  gap: 8px;
+  padding: 2px 16px 8px;
+}
+
+.browse-chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+.browse-chip-row .chip {
+  flex: 0 0 auto;
+}
+
+.browse-chip-empty {
+  padding: 8px 2px;
+  font-size: 13px;
+  color: var(--label-secondary);
+}
+
 .pill-btn {
   display: inline-flex;
   align-items: center;
