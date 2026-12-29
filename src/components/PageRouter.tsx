@@ -12,7 +12,7 @@ import { Artwork } from './Artwork';
 import { PlaylistArtwork } from './PlaylistArtwork';
 import { EmptyLibrary } from './Views';
 import { ImportBar } from './ImportBar';
-import { ChevronRightIcon, PlusCircleIcon, EllipsisIcon, ShuffleIcon, PlayIcon, SparklesIcon, ShareIcon, SpinnerIcon, MagnifyingGlassIcon } from './Icons';
+import { ChevronRightIcon, PlusCircleIcon, EllipsisIcon, ShuffleIcon, PlayIcon, SparklesIcon, ShareIcon, SpinnerIcon, MagnifyingGlassIcon, CloseIcon } from './Icons';
 import { getRecommendations, getSmartRecommendations, type Recommendation } from '../lib/recommender';
 import { getTrackProfile } from '../lib/classifier';
 import { formatGenre } from '../lib/tags';
@@ -22,7 +22,6 @@ import { shareTracks, shareAlbum, shareArtist, sharePlaylist, shareMix } from '.
 import { searchProvider, providerLabel, type ProviderResult } from '../lib/providers';
 import { ImportConfirmSheet, type ImportOverrides } from './ImportConfirmSheet';
 import { PostImportSheet } from './PostImportSheet';
-import { CuratedPlaylistsSection } from './CuratedPlaylists';
 import { track as trackEvent } from '../lib/analytics';
 
 async function isServerReachable(server: string): Promise<boolean> {
@@ -581,74 +580,100 @@ interface BrowseFilterOption {
   count: number;
 }
 
-function BrowseFilterSection({
-  title,
-  options,
-  selected,
-  onToggle,
-}: {
+interface BrowseFilterCategory {
+  id: string;
   title: string;
   options: BrowseFilterOption[];
   selected: Set<string>;
   onToggle: (value: string) => void;
-}): JSX.Element {
-  const [searchOpen, setSearchOpen] = useState(false);
+}
+
+function BrowseFilters({ categories }: { categories: BrowseFilterCategory[] }): JSX.Element | null {
+  const [activeId, setActiveId] = useState(categories[0]?.id ?? '');
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (searchOpen) inputRef.current?.focus();
-  }, [searchOpen]);
+  const active = categories.find((c) => c.id === activeId) ?? categories[0];
+  if (!active) return null;
 
   const q = query.trim().toLowerCase();
   const visible = q
-    ? options.filter((o) => o.label.toLowerCase().includes(q))
-    : options;
+    ? active.options.filter((o) => o.label.toLowerCase().includes(q))
+    : active.options;
 
-  const toggleSearch = (): void => {
-    if (searchOpen) setQuery('');
-    setSearchOpen((v) => !v);
+  const selectTab = (id: string): void => {
+    setActiveId(id);
+    setQuery('');
+  };
+
+  const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const idx = categories.findIndex((c) => c.id === active.id);
+    const delta = e.key === 'ArrowRight' ? 1 : -1;
+    const next = categories[(idx + delta + categories.length) % categories.length];
+    selectTab(next.id);
+    document.getElementById(`browse-tab-${next.id}`)?.focus();
   };
 
   return (
-    <section className="browse-filter-section" aria-label={title}>
-      <div className="browse-filter-head">
-        <h2 className="section-header">{title}</h2>
-        <button
-          type="button"
-          className={`ds-icon-btn browse-filter-search-btn${searchOpen ? ' is-on' : ''}`}
-          aria-label={searchOpen ? `Close ${title} search` : `Search ${title}`}
-          aria-expanded={searchOpen}
-          onClick={toggleSearch}
-        >
-          <MagnifyingGlassIcon size={18} />
-        </button>
+    <section className="browse-filters" aria-label="Browse filters">
+      <div className="browse-filter-tabs" role="tablist" aria-label="Filter categories">
+        {categories.map((c) => {
+          const isActive = c.id === active.id;
+          const selectedCount = c.selected.size;
+          return (
+            <button
+              key={c.id}
+              id={`browse-tab-${c.id}`}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              aria-controls={`browse-panel-${c.id}`}
+              tabIndex={isActive ? 0 : -1}
+              className={`browse-filter-tab${isActive ? ' is-active' : ''}${selectedCount > 0 ? ' has-selection' : ''}`}
+              onClick={() => selectTab(c.id)}
+              onKeyDown={onTabKeyDown}
+            >
+              {c.title}
+              {selectedCount > 0 && (
+                <span className="browse-tab-count" aria-label={`${selectedCount} selected`}>{selectedCount}</span>
+              )}
+            </button>
+          );
+        })}
       </div>
-      {searchOpen && (
-        <div className="browse-filter-search">
-          <div className="search-wrap-rel">
-            <span className="search-icon-abs" aria-hidden="true">
-              <MagnifyingGlassIcon size={15} />
-            </span>
-            <input
-              ref={inputRef}
-              type="search"
-              className="search-input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  setQuery('');
-                  setSearchOpen(false);
-                }
-              }}
-              placeholder={`Search ${title.toLowerCase()}`}
-              aria-label={`Search ${title}`}
-            />
-          </div>
+      <div className="browse-filter-search">
+        <div className="search-wrap-rel">
+          <span className="search-icon-abs" aria-hidden="true">
+            <MagnifyingGlassIcon size={16} />
+          </span>
+          <input
+            ref={inputRef}
+            type="search"
+            className="search-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Search ${active.title.toLowerCase()}`}
+            aria-label={`Search ${active.title}`}
+          />
+          {query && (
+            <button
+              type="button"
+              className="browse-filter-clear"
+              aria-label="Clear search"
+              onClick={() => { setQuery(''); inputRef.current?.focus(); }}
+            >
+              <CloseIcon size={14} />
+            </button>
+          )}
         </div>
-      )}
-      <div className="chips browse-chip-row" role="group" aria-label={`${title} filters`}>
+      </div>
+      <div
+        id={`browse-panel-${active.id}`}
+        role="tabpanel"
+        aria-labelledby={`browse-tab-${active.id}`}
+        className="chips browse-chip-row"
+      >
         {visible.length === 0 ? (
           <span className="browse-chip-empty">No matches</span>
         ) : (
@@ -657,9 +682,8 @@ function BrowseFilterSection({
               key={o.value}
               type="button"
               className="chip"
-              aria-pressed={selected.has(o.value)}
-              style={selected.has(o.value) ? { background: 'var(--accent)', color: '#fff' } : undefined}
-              onClick={() => onToggle(o.value)}
+              aria-pressed={active.selected.has(o.value)}
+              onClick={() => active.onToggle(o.value)}
             >
               {o.label} <span style={{ opacity: 0.6, fontSize: 11 }}>({o.count})</span>
             </button>
@@ -768,7 +792,6 @@ function BrowseView(): JSX.Element {
     return (
       <div>
         <h1 className="large-title">Browse</h1>
-      <CuratedPlaylistsSection />
         <EmptyLibrary />
       </div>
     );
@@ -810,46 +833,18 @@ function BrowseView(): JSX.Element {
     [songTypes]
   );
 
+  const browseCategories: BrowseFilterCategory[] = [];
+  if (genreOptions.length > 0) browseCategories.push({ id: 'genres', title: 'Genres', options: genreOptions, selected: filterGenres, onToggle: (value) => toggleFilter(setFilterGenres, value) });
+  if (decadeOptions.length > 0) browseCategories.push({ id: 'decade', title: 'By Decade', options: decadeOptions, selected: filterDecades, onToggle: (value) => toggleFilter(setFilterDecades, value) });
+  if (languageOptions.length > 0) browseCategories.push({ id: 'language', title: 'By Language', options: languageOptions, selected: filterLanguages, onToggle: (value) => toggleFilter(setFilterLanguages, value) });
+  if (songTypeOptions.length > 0) browseCategories.push({ id: 'type', title: 'By Type', options: songTypeOptions, selected: filterSongTypes, onToggle: (value) => toggleFilter(setFilterSongTypes, value) });
+
   return (
     <div className="fade-page">
       <h1 className="large-title">Browse</h1>
-      <CuratedPlaylistsSection />
 
-      {genreOptions.length > 0 && (
-        <BrowseFilterSection
-          title="Genres"
-          options={genreOptions}
-          selected={filterGenres}
-          onToggle={(value) => toggleFilter(setFilterGenres, value)}
-        />
-      )}
+      {browseCategories.length > 0 && <BrowseFilters categories={browseCategories} />}
 
-      {decadeOptions.length > 0 && (
-        <BrowseFilterSection
-          title="By Decade"
-          options={decadeOptions}
-          selected={filterDecades}
-          onToggle={(value) => toggleFilter(setFilterDecades, value)}
-        />
-      )}
-
-      {languageOptions.length > 0 && (
-        <BrowseFilterSection
-          title="By Language"
-          options={languageOptions}
-          selected={filterLanguages}
-          onToggle={(value) => toggleFilter(setFilterLanguages, value)}
-        />
-      )}
-
-      {songTypeOptions.length > 0 && (
-        <BrowseFilterSection
-          title="By Type"
-          options={songTypeOptions}
-          selected={filterSongTypes}
-          onToggle={(value) => toggleFilter(setFilterSongTypes, value)}
-        />
-      )}
 
       <h2 className="section-header">
         Albums {hasFilters && (
