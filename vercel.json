@@ -9,6 +9,10 @@
   },
   "rewrites": [
     {
+      "source": "/liquid-glass",
+      "destination": "/index.html"
+    },
+    {
       "source": "/ingest/:path*",
       "destination": "https://us.i.posthog.com/:path*"
     }

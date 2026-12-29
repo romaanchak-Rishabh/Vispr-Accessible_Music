@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
@@ -8,12 +8,21 @@ import { initAnalytics, trackPageView } from './lib/analytics';
 import { useUI } from './store/ui';
 import { ErrorBoundary, StartupErrorScreen } from './components/ErrorBoundary';
 
+const isLiquidGlassDemo = window.location.pathname.replace(/\/+$/, '') === '/liquid-glass';
+const LiquidGlassDemo = lazy(() => import('./components/liquid-glass-demo'));
+
+if (isLiquidGlassDemo) {
+  document.title = 'Liquid Glass — Vispr';
+}
+
 // Pre-render setup must never be able to prevent the React root from mounting.
-try {
-  initAnalytics();
-  trackPageView(useUI.getState().tab, { page_type: 'tab', navigation: 'initial' });
-} catch {
-  /* analytics is best-effort */
+if (!isLiquidGlassDemo) {
+  try {
+    initAnalytics();
+    trackPageView(useUI.getState().tab, { page_type: 'tab', navigation: 'initial' });
+  } catch {
+    /* analytics is best-effort */
+  }
 }
 
 if (import.meta.env.DEV) {
@@ -49,7 +58,13 @@ if (container) {
   createRoot(container).render(
     <StrictMode>
       <ErrorBoundary>
-        <App />
+        {isLiquidGlassDemo ? (
+          <Suspense fallback={null}>
+            <LiquidGlassDemo />
+          </Suspense>
+        ) : (
+          <App />
+        )}
       </ErrorBoundary>
     </StrictMode>
   );
