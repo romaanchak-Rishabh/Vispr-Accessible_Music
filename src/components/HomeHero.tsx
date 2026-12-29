@@ -111,14 +111,21 @@ export function HomeHero(): JSX.Element {
             <Artwork src={topTrack.artwork} className="home-play-art-img" placeholderSize={56} alt="" />
           </div>
           <div className="home-play-copy">
-            <span className="home-kicker">
-              <SparklesIcon size={13} /> Play now · {mixTracks.length} tracks
-            </span>
-            <h2>{topTrack.title}</h2>
-            <p>
-              {formatArtist(topTrack)}
-              {topTrack.album ? ` · ${topTrack.album}` : ''} — starts your personalised mix.
-            </p>
+            <div className="home-play-text">
+              <span className="home-kicker">
+                <SparklesIcon size={13} /> Play now · {mixTracks.length} tracks
+              </span>
+              <h2
+                title={`${topTrack.title} — ${formatArtist(topTrack)}`}
+                aria-label={`${topTrack.title} by ${formatArtist(topTrack)}`}
+              >
+                {topTrack.title}
+              </h2>
+              <p className="home-play-meta">
+                {formatArtist(topTrack)}
+                {topTrack.album ? ` · ${topTrack.album}` : ''}
+              </p>
+            </div>
             <div className="home-play-actions">
               <button
                 type="button"
@@ -127,7 +134,7 @@ export function HomeHero(): JSX.Element {
               >
                 <PlayIcon size={20} /> Play now
               </button>
-              <button type="button" className="ds-btn ds-btn-glass" onClick={shufflePlay}>
+              <button type="button" className="ds-btn ds-btn-glass" onClick={shufflePlay} aria-label="Shuffle">
                 <ShuffleIcon size={16} /> Shuffle
               </button>
             </div>
