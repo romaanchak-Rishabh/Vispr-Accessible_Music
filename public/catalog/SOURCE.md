@@ -21,6 +21,14 @@ Because the source license/permission is unclear:
 
 If the upstream licensing becomes clear, update this file and the catalog metadata accordingly.
 
+## Holiday party sets (researched separately)
+
+- **Sets:** `christmas-party` and `new-year-party` (offered under DJ → Party).
+- **Added:** 2026-12-29.
+- **Research basis:** public popularity rankings and seasonal party playlists (Billboard Holiday 100 / Greatest of All Time Holiday 100, and public New Year's Eve party playlists from Apple Music, Spotify and DJ/event guides).
+- **Data kept:** factual metadata only — song title, artist, official YouTube video ID, video duration, energy/tags, and 0/0 placeholder hooks with `play_full: true`. Hooks will be curated separately with Gemini.
+- **YouTube sources:** official artist/VEVO/label uploads, verified through YouTube oEmbed metadata at addition time.
+
 ## YouTube playback
 
 The catalog stores YouTube video IDs only (no audio files). Playback uses the official YouTube embed/player in the Vispr UI. See project README/docs for playback limitations.

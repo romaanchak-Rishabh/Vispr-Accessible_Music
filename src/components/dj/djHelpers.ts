@@ -95,7 +95,7 @@ export function libraryToCatalogTracks(ids: string[], byId: Record<string, Track
 }
 
 const SET_RULES: Record<string, string[]> = {
-  party: ['punjabi-party', 'hindi-dance', 'generic-punjabi-party', 'generic-hindi-punjabi', 'generic-hindi-dance', 'punjabi-wedding', 'diwali'],
+  party: ['punjabi-party', 'hindi-dance', 'generic-punjabi-party', 'generic-hindi-punjabi', 'generic-hindi-dance', 'punjabi-wedding', 'diwali', 'christmas-party', 'new-year-party'],
   workout: ['punjabi-gym', 'punjabi-party', 'hindi-dance', 'english-edm', 'generic-punjabi-party'],
   drive: ['hindi-retro', 'english-pop', 'hindi-romantic', 'generic-english-pop', 'generic-hindi-retro'],
   throwbacks: ['hindi-retro', 'generic-hindi-retro', 'diwali'],

@@ -58,4 +58,22 @@ describe('dj catalog data', () => {
     expect(tracks).toBeGreaterThan(400);
     expect(seenSong.size).toBeGreaterThan(300);
   });
+
+  it('includes researched Christmas and New Year party sets with full-song placeholders', () => {
+    for (const setId of ['christmas-party', 'new-year-party']) {
+      const list = doc.sets[setId];
+      expect(Array.isArray(list)).toBe(true);
+      expect(list.length).toBeGreaterThanOrEqual(14);
+      for (const t of list) {
+        expect(t.subtype).toBe(setId === 'christmas-party' ? 'christmas' : 'new-year');
+        expect(t.play_full).toBe(true);
+        expect(t.entry_sec).toBe(0);
+        expect(t.exit_sec).toBe(0);
+      }
+    }
+    expect(doc.sets['christmas-party'].map((t: { title: string }) => t.title)).toContain('All I Want for Christmas Is You');
+    expect(doc.sets['new-year-party'].map((t: { title: string }) => t.title)).toEqual(
+      expect.arrayContaining(['Happy New Year', 'The Final Countdown', 'Auld Lang Syne']),
+    );
+  });
 });
