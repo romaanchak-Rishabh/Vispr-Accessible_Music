@@ -207,7 +207,7 @@ export function YouTubePlayerHost(): JSX.Element | null {
     : {
         position: 'fixed',
         right: 16,
-        bottom: 'calc(env(safe-area-inset-bottom) + 92px)',
+        bottom: 'calc(env(safe-area-inset-bottom) + var(--yt-pip-offset, 92px))',
         width: 'min(320px, calc(100vw - 24px))',
         aspectRatio: '16 / 9',
         zIndex: 120,

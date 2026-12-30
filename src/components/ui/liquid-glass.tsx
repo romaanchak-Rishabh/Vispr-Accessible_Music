@@ -15,7 +15,9 @@ export type LiquidGlassProps = HTMLAttributes<HTMLDivElement> & {
   aberration?: number;
   /** Extra blur after refraction, in px. */
   frost?: number;
-  /** White body tint 0–1. */
+  /** Blur applied to the backdrop before refraction, in px. Default 0.5. */
+  backdropBlur?: number;
+  /** Body tint 0-1. Resolves through --lg-tint-rgb so app glass follows the theme. */
   tint?: number;
 };
 
@@ -34,6 +36,7 @@ export function LiquidGlass({
   scale = 48,
   aberration = 4,
   frost = 0.4,
+  backdropBlur = 0.5,
   tint = 0.12,
   style,
   ...rest
@@ -129,15 +132,16 @@ export function LiquidGlass({
       : mode === "simple"
         ? "blur(20px) saturate(1.4)"
         : filter
-          ? `url(#${filter.id}) blur(0.5px) saturate(1.85) brightness(1.02)`
-          : "blur(10px) saturate(1.6) brightness(1.04)";
+          ? `blur(${backdropBlur}px) saturate(1.85) brightness(1.02) url(#${filter.id})`
+          : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`;
 
   return (
     <div
       ref={rootRef}
       data-refract={mode === "pending" && filter ? "true" : "false"}
+      data-lg-mode={mode}
       className={cn(
-        "relative overflow-hidden",
+        "relative overflow-hidden liquid-glass-root",
         mode === "simple" && "bg-white/70 dark:bg-neutral-900/60",
         mode === "opaque" && "bg-white dark:bg-neutral-900",
         className,
@@ -145,7 +149,9 @@ export function LiquidGlass({
       style={{
         borderRadius: radius,
         backgroundColor:
-          mode === "pending" ? `rgb(255 255 255 / ${tint})` : undefined,
+          mode === "pending"
+            ? `rgb(var(--lg-tint-rgb, 255 255 255) / ${tint})`
+            : undefined,
         backdropFilter: backdrop,
         WebkitBackdropFilter: backdrop,
         ...style,
@@ -156,7 +162,7 @@ export function LiquidGlass({
         <span
           key={filter.id}
           aria-hidden
-          className="pointer-events-none absolute size-0 overflow-hidden"
+          className="pointer-events-none absolute size-0 overflow-hidden lg-svg-host"
           dangerouslySetInnerHTML={{ __html: filter.svg }}
         />
       ) : null}

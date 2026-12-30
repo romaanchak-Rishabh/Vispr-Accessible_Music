@@ -1,6 +1,7 @@
+import type { CSSProperties, JSX } from 'react';
 import { useUI } from '../store/ui';
 import { ListenIcon, BrowseIcon, LibraryIcon, SearchIcon, SettingsIcon } from './Icons';
-import type { JSX } from 'react';
+import { LiquidGlass } from './ui/liquid-glass';
 
 const tabs = [
   { id: 'listen', label: 'Listen Now', icon: ListenIcon },
@@ -14,15 +15,50 @@ const tabs = [
 export function TabBar(): JSX.Element {
   const tab = useUI((s) => s.tab);
   const setTab = useUI((s) => s.setTab);
+  const activeIndex = Math.max(0, tabs.findIndex((t) => t.id === tab));
+  const style = { '--tab-index': activeIndex } as CSSProperties;
 
   return (
-    <nav className="tabbar">
-      {tabs.map((t) => (
-        <button key={t.id} className={`tab-item ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
-          <t.icon size={26} />
-          <span>{t.label}</span>
-        </button>
-      ))}
+    <nav className="tabbar" aria-label="Primary" style={style}>
+      <LiquidGlass
+        aria-hidden="true"
+        className="tabbar-glass lg-app-glass"
+        radius={32}
+        bevelDepth={18}
+        scale={34}
+        aberration={4}
+        frost={0.34}
+        backdropBlur={18}
+        tint={0.42}
+      />
+      <div className="tab-lens-track" aria-hidden="true">
+        <LiquidGlass
+          className="tab-lens lg-app-glass"
+          radius={27}
+          bevelDepth={14}
+          scale={28}
+          aberration={8}
+          frost={0.22}
+          backdropBlur={7}
+          tint={0.16}
+        />
+      </div>
+      <div className="tab-items">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`tab-item ${tab === t.id ? 'active' : ''}`}
+            aria-current={tab === t.id ? 'page' : undefined}
+            onClick={() => setTab(t.id)}
+          >
+            <span className="tab-icon-wrap">
+              <t.icon size={25} />
+            </span>
+            <span className="tab-label">{t.label}</span>
+          </button>
+        ))}
+      </div>
     </nav>
   );
 }

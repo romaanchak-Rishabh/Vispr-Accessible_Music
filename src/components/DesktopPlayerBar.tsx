@@ -22,6 +22,7 @@ import {
   VolumeLowIcon,
   EllipsisIcon,
 } from './Icons';
+import { LiquidGlass } from './ui/liquid-glass';
 
 /**
  * Desktop player bar. Keeps a familiar top transport while adopting the V2
@@ -63,6 +64,17 @@ export function DesktopPlayerBar(): JSX.Element | null {
       borderRadius={0}
     >
       <div className="desktop-playerbar dp-v2">
+        <LiquidGlass
+          aria-hidden="true"
+          className="playerbar-glass lg-app-glass"
+          radius={0}
+          bevelDepth={14}
+          scale={24}
+          aberration={2}
+          frost={0.24}
+          backdropBlur={24}
+          tint={0.4}
+        />
         <div className="playerbar-left dp-v2-track-wrap">
           <button
             type="button"

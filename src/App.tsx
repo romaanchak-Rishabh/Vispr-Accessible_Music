@@ -20,6 +20,7 @@ import { QueueSheet } from './components/QueueSheet';
 import { ActionSheet } from './components/ActionSheet';
 import { Sidebar } from './components/Sidebar';
 import { DesktopPlayerBar } from './components/DesktopPlayerBar';
+import { MobileNavBar } from './components/MobileNavBar';
 import { InstallBanner } from './components/InstallBanner';
 import { Toast } from './components/Toast';
 import { PageRouter } from './components/PageRouter';
@@ -358,20 +359,11 @@ export default function App(): JSX.Element {
             <PageRouter />
           ) : (
             <>
-              <div className="content-scroll" style={{ paddingBottom: hasQueue ? 180 : 80 }}>
-                <header className="navbar">
-                  <div className="navbar-inner">
-                    {canGoBack ? (
-                      <button className="navbar-btn" onClick={goBack} aria-label="Back">
-                        <ChevronLeftIcon size={24} />
-                      </button>
-                    ) : (
-                      <span style={{ width: 44 }} />
-                    )}
-                    <span className="navbar-title">{title}</span>
-                    <span style={{ width: 44 }} />
-                  </div>
-                </header>
+              <div
+                className="content-scroll"
+                style={{ paddingBottom: `calc(env(safe-area-inset-bottom) + ${hasQueue ? 212 : 112}px)` }}
+              >
+                <MobileNavBar title={title} canGoBack={canGoBack} onBack={goBack} />
                 <PageRouter />
               </div>
 
