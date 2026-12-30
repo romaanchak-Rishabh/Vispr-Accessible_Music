@@ -152,7 +152,7 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
         : mode === "simple"
           ? "blur(20px) saturate(1.4)"
           : filter
-            ? `blur(${backdropBlur}px) url(#${filter.id}) saturate(1.72) brightness(1.04)`
+            ? `${backdropBlur > 0 ? `blur(${backdropBlur}px) ` : ""}url(#${filter.id}) saturate(1.72) brightness(1.04)`
             : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`;
 
     return (

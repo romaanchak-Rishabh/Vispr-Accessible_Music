@@ -23,11 +23,11 @@ type LiquidGlassDemoProps = {
 
 export default function LiquidGlassDemo({
   shape = "circle",
-  scale = 56,
-  aberration = 22,
-  bevelDepth = 40,
-  frost = 0.16,
-  tint = 0.08,
+  scale = 48,
+  aberration = 14,
+  bevelDepth = 37,
+  frost = 0.5,
+  tint = 0.12,
 }: LiquidGlassDemoProps) {
   const constraintsRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();

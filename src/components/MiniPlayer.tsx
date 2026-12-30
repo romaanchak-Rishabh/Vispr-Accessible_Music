@@ -45,7 +45,7 @@ export function MiniPlayer(): JSX.Element | null {
         transform: 'translateX(-50%)',
         width: 'calc(100% - 20px)',
         maxWidth: 608,
-        bottom: 'calc(env(safe-area-inset-bottom) + 84px)',
+        bottom: 'calc(env(safe-area-inset-bottom) + 64px)',
         zIndex: 46,
         borderRadius: 28,
       }}
@@ -55,12 +55,12 @@ export function MiniPlayer(): JSX.Element | null {
           className="mp-v2-glass lg-app-glass"
           contentClassName="mp-v2-content"
           radius={28}
-          bevelDepth={18}
-          scale={38}
-          aberration={12}
-          frost={0.16}
-          backdropBlur={6}
-          tint={0.3}
+          bevelDepth={26}
+          scale={24}
+          aberration={6}
+          frost={0.1}
+          backdropBlur={0}
+          tint={0.16}
         >
           <div className="mp-v2-row">
             <button

@@ -117,6 +117,131 @@ test.describe('mobile liquid glass chrome', () => {
     expect(errors).toEqual([]);
   });
 
+  test('dragging across the tab bar moves the lens, stretches it, previews the target and snaps on release', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await installNetworkMocks(page);
+    await page.goto('/');
+    await loadDemoLibrary(page);
+
+    const nav = page.locator('nav.tabbar');
+    const tabs = nav.locator('.tab-item');
+    const startBox = await tabs.nth(0).boundingBox();
+    const endBox = await tabs.nth(2).boundingBox();
+    if (!startBox || !endBox) throw new Error('missing tab geometry');
+
+    const y = startBox.y + startBox.height / 2;
+    const startX = startBox.x + startBox.width / 2;
+    const endX = endBox.x + endBox.width / 2;
+    await page.mouse.move(startX, y);
+    await page.mouse.down();
+
+    let peakScaleX = 0;
+    let minScaleY = 1;
+    let midTranslate = 0;
+    for (let i = 1; i <= 16; i++) {
+      await page.mouse.move(startX + ((endX - startX) * i) / 16, y);
+      await page.waitForTimeout(16);
+      const lens = await nav.locator('.tab-lens').evaluate((el) => {
+        const m = new DOMMatrixReadOnly(getComputedStyle(el).transform === 'none' ? undefined : getComputedStyle(el).transform);
+        return { a: m.a, d: m.d, e: m.e };
+      });
+      peakScaleX = Math.max(peakScaleX, lens.a);
+      minScaleY = Math.min(minScaleY, lens.d);
+      midTranslate = Math.max(midTranslate, lens.e);
+      if (i === 12) {
+        await expect(nav).toHaveClass(/is-dragging/);
+        await expect(nav.locator('.tab-item.is-preview')).toHaveText('Library');
+        // The route only changes on release; the lens previews the target under the finger.
+        await expect(nav.locator('.tab-item[aria-current="page"]')).toHaveText('Listen Now');
+        await expect(nav.locator('.tab-item.active')).toHaveCount(0);
+      }
+    }
+
+    // Motion stretches the lens along the drag axis and squashes it on the other.
+    expect(peakScaleX).toBeGreaterThan(1.015);
+    expect(minScaleY).toBeLessThan(0.995);
+    expect(midTranslate).toBeGreaterThan(60);
+
+    // Pause before release like a real finger settling on a tab (no flick carry).
+    await page.waitForTimeout(130);
+    await page.mouse.up();
+
+    await expect(nav.locator('.tab-item[aria-current="page"]')).toHaveText('Library');
+    await expect(nav.locator('.tab-item.active')).toHaveText('Library');
+    await expect(nav).not.toHaveClass(/is-dragging/);
+    await expect
+      .poll(() =>
+        nav.locator('.tab-lens').evaluate((el) => {
+          const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+          return Math.round(m.e);
+        })
+      )
+      .toBeGreaterThan(140);
+    await expect(nav).not.toHaveClass(/is-snapping/);
+
+    // A plain tap still switches tabs after a drag.
+    await nav.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(nav.getByRole('button', { name: 'Search', exact: true })).toHaveAttribute('aria-current', 'page');
+    expect(errors).toEqual([]);
+  });
+
+  test('touch-dragging the tab bar switches tabs and honors quick flicks', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await installNetworkMocks(page);
+    await page.goto('/');
+    await loadDemoLibrary(page);
+
+    const nav = page.locator('nav.tabbar');
+    const tabs = nav.locator('.tab-item');
+    const first = await tabs.nth(0).boundingBox();
+    const second = await tabs.nth(1).boundingBox();
+    if (!first || !second) throw new Error('missing tab geometry');
+
+    const client = await page.context().newCDPSession(page);
+    const y = first.y + first.height / 2;
+    const startX = first.x + first.width / 2;
+    const endX = second.x + second.width * 0.85;
+
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: startX, y }],
+    });
+    for (let i = 1; i <= 8; i++) {
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: startX + ((endX - startX) * i) / 8, y }],
+      });
+      await page.waitForTimeout(16);
+      if (i === 5) {
+        await expect(nav).toHaveClass(/is-dragging/);
+      }
+    }
+    await page.waitForTimeout(130);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    await expect(nav.getByRole('button', { name: 'Browse', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.locator('.tab-item.active')).toHaveText('Browse');
+
+    // Quick flick from Browse into the next slot (Library) commits on release.
+    const from = await tabs.nth(1).boundingBox();
+    if (!from) throw new Error('missing tab geometry');
+    const flickStart = from.x + from.width / 2;
+    const flickEnd = from.x + from.width * 1.2;
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: flickStart, y }] });
+    for (let i = 1; i <= 4; i++) {
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: flickStart + ((flickEnd - flickStart) * i) / 4, y }],
+      });
+      await page.waitForTimeout(12);
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(nav.locator('.tab-item[aria-current="page"]')).toHaveText('Library');
+    await expect(nav.locator('.tab-item.active')).toHaveText('Library');
+
+    expect(errors).toEqual([]);
+  });
+
   test('scrolling under the navbar fades in the refractive glass edge', async ({ page }) => {
     const errors = trackPageErrors(page);
     await installNetworkMocks(page);
@@ -185,8 +310,13 @@ test.describe('mobile liquid glass chrome', () => {
     expect(layout.host).not.toBeNull();
     if (!layout.mini || !layout.tabs || !layout.host) throw new Error('missing chrome');
 
-    // Floating mini player sits above the tab bar and the PiP host above the mini player.
-    expect(layout.tabs.top).toBeGreaterThanOrEqual(layout.mini.bottom);
+    // Floating mini player sits directly on the docked tab bar, which is flush
+    // with the bottom edge of the viewport (no empty strip underneath), and
+    // the PiP host stays above the mini player.
+    expect(Math.abs(layout.tabs.bottom - layout.viewportHeight)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(layout.tabs.top - layout.mini.bottom)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(layout.tabs.left)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(layout.tabs.right - layout.viewportWidth)).toBeLessThanOrEqual(0.5);
     expect(layout.mini.top).toBeGreaterThanOrEqual(layout.host.bottom);
     expect(layout.mini.bottom).toBeLessThanOrEqual(layout.viewportHeight);
     expect(layout.mini.left).toBeGreaterThanOrEqual(0);
