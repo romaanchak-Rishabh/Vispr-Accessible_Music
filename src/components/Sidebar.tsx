@@ -11,12 +11,12 @@ function ActiveGlass(): JSX.Element {
       aria-hidden="true"
       className="sidebar-active-glass lg-app-glass"
       radius={10}
-      bevelDepth={10}
-      scale={22}
-      aberration={4}
-      frost={0.2}
-      backdropBlur={10}
-      tint={0.14}
+      bevelDepth={12}
+      scale={26}
+      aberration={12}
+      frost={0.08}
+      backdropBlur={2}
+      tint={0.08}
     />
   );
 }

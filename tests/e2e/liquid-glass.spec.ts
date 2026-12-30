@@ -89,6 +89,21 @@ test.describe('mobile liquid glass chrome', () => {
 
     // Lens settles on the active tab (index 1 = one slot to the right).
     await nav.getByRole('button', { name: 'Browse', exact: true }).click();
+
+    // Switching tabs kicks off the directional stretch/jiggle wobble.
+    const wobbleKeys = await nav.locator('.tab-lens').evaluate((el) =>
+      el
+        .getAnimations()
+        .filter((animation) => animation.id === 'tab-lens-jiggle')
+        .flatMap((animation) =>
+          ((animation.effect as KeyframeEffect | null)?.getKeyframes() ?? []).map(
+            (frame) => (frame as unknown as { scale?: string }).scale ?? '',
+          ),
+        ),
+    );
+    expect(wobbleKeys.some((scale) => scale.includes('1.17'))).toBe(true);
+    expect(wobbleKeys.some((scale) => scale.includes('0.955'))).toBe(true);
+
     await expect
       .poll(() =>
         nav.locator('.tab-lens').evaluate((el) => {

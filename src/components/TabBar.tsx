@@ -1,4 +1,4 @@
-import type { CSSProperties, JSX } from 'react';
+import { useEffect, useRef, type CSSProperties, type JSX } from 'react';
 import { useUI } from '../store/ui';
 import { ListenIcon, BrowseIcon, LibraryIcon, SearchIcon, SettingsIcon } from './Icons';
 import { LiquidGlass } from './ui/liquid-glass';
@@ -15,8 +15,39 @@ const tabs = [
 export function TabBar(): JSX.Element {
   const tab = useUI((s) => s.tab);
   const setTab = useUI((s) => s.setTab);
+  const lensRef = useRef<HTMLDivElement>(null);
+  const previousTab = useRef(tab);
   const activeIndex = Math.max(0, tabs.findIndex((t) => t.id === tab));
   const style = { '--tab-index': activeIndex } as CSSProperties;
+
+  // Jelly wobble when the lens changes slots: stretch toward the destination,
+  // then settle with a couple of damped counter-stretches.
+  useEffect(() => {
+    if (previousTab.current === tab) return;
+    const from = tabs.findIndex((t) => t.id === previousTab.current);
+    const to = tabs.findIndex((t) => t.id === tab);
+    previousTab.current = tab;
+    const lens = lensRef.current;
+    if (!lens || from < 0 || to < 0) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const direction = to > from ? 1 : -1;
+
+    lens.getAnimations().forEach((animation) => {
+      if (animation.id === 'tab-lens-jiggle') animation.cancel();
+    });
+    const wobble = lens.animate(
+      [
+        { scale: '1 1', rotate: '0deg', offset: 0 },
+        { scale: '1.17 0.89', rotate: `${direction * 1.6}deg`, offset: 0.2 },
+        { scale: '0.955 1.045', rotate: `${direction * -0.8}deg`, offset: 0.52 },
+        { scale: '1.035 0.982', rotate: `${direction * 0.35}deg`, offset: 0.76 },
+        { scale: '0.99 1.006', rotate: '0deg', offset: 0.9 },
+        { scale: '1 1', rotate: '0deg', offset: 1 },
+      ],
+      { duration: 680, easing: 'cubic-bezier(0.22, 0.9, 0.3, 1)' },
+    );
+    wobble.id = 'tab-lens-jiggle';
+  }, [tab]);
 
   return (
     <nav className="tabbar" aria-label="Primary" style={style}>
@@ -25,22 +56,23 @@ export function TabBar(): JSX.Element {
         className="tabbar-glass lg-app-glass"
         radius={32}
         bevelDepth={18}
-        scale={34}
-        aberration={4}
-        frost={0.34}
-        backdropBlur={18}
-        tint={0.42}
+        scale={40}
+        aberration={12}
+        frost={0.18}
+        backdropBlur={4}
+        tint={0.26}
       />
       <div className="tab-lens-track" aria-hidden="true">
         <LiquidGlass
+          ref={lensRef}
           className="tab-lens lg-app-glass"
           radius={27}
-          bevelDepth={14}
-          scale={28}
-          aberration={8}
-          frost={0.22}
-          backdropBlur={7}
-          tint={0.16}
+          bevelDepth={16}
+          scale={30}
+          aberration={16}
+          frost={0.08}
+          backdropBlur={1}
+          tint={0.1}
         />
       </div>
       <div className="tab-items">

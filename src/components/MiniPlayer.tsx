@@ -56,11 +56,11 @@ export function MiniPlayer(): JSX.Element | null {
           contentClassName="mp-v2-content"
           radius={28}
           bevelDepth={18}
-          scale={34}
-          aberration={6}
-          frost={0.32}
-          backdropBlur={22}
-          tint={0.44}
+          scale={38}
+          aberration={12}
+          frost={0.16}
+          backdropBlur={6}
+          tint={0.3}
         >
           <div className="mp-v2-row">
             <button

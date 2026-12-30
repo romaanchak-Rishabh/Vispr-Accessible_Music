@@ -69,11 +69,11 @@ export function DesktopPlayerBar(): JSX.Element | null {
           className="playerbar-glass lg-app-glass"
           radius={0}
           bevelDepth={14}
-          scale={24}
-          aberration={2}
-          frost={0.24}
-          backdropBlur={24}
-          tint={0.4}
+          scale={32}
+          aberration={12}
+          frost={0.14}
+          backdropBlur={8}
+          tint={0.32}
         />
         <div className="playerbar-left dp-v2-track-wrap">
           <button

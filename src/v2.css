@@ -6169,6 +6169,36 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
   --lg-tint-rgb: 18 18 22;
 }
 
+/* Prismatic rim: a thin spectral edge that catches the light even when the
+   content behind the glass is dark or low-chroma. */
+.tabbar-glass::after,
+.tab-lens::after,
+.mp-v2-glass::after,
+.sidebar-active-glass::after,
+.playerbar-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: conic-gradient(
+    from 210deg at 50% 50%,
+    rgba(255, 92, 148, 0.55) 0deg,
+    rgba(255, 224, 120, 0.34) 58deg,
+    rgba(110, 255, 208, 0.42) 120deg,
+    rgba(100, 176, 255, 0.56) 190deg,
+    rgba(192, 124, 255, 0.42) 250deg,
+    rgba(255, 92, 148, 0.55) 330deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.62;
+  mix-blend-mode: screen;
+}
+
 .lg-svg-host {
   position: absolute;
   width: 0;
@@ -6245,10 +6275,10 @@ html[data-theme='dark'] .lg-app-glass[data-lg-mode='simple'] {
   height: 100%;
   transform: translate3d(calc(var(--tab-index, 0) * 100%), 0, 0);
   transition: transform 560ms cubic-bezier(0.22, 1.28, 0.36, 1);
-  background-image: radial-gradient(120% 100% at 30% 0%, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0) 55%),
-    linear-gradient(180deg, rgba(var(--aurora-accent), 0.2), rgba(var(--aurora-accent), 0.06));
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
+  background-image: radial-gradient(120% 100% at 30% 0%, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(125deg, rgba(255, 100, 155, 0.16), rgba(255, 220, 130, 0.06) 34%, rgba(95, 225, 255, 0.12) 66%, rgba(165, 120, 255, 0.12));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.46),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.26);
 }
 
 .tab-items {
@@ -6715,6 +6745,14 @@ html[data-theme='dark'] .lg-app-glass[data-lg-mode='simple'] {
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .tabbar-glass::after,
+  .tab-lens::after,
+  .mp-v2-glass::after,
+  .sidebar-active-glass::after,
+  .playerbar-glass::after {
+    display: none;
+  }
+
   .sidebar-glass {
     background: var(--bg-primary);
     -webkit-backdrop-filter: none;

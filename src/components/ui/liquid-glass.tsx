@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type HTMLAttributes } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type HTMLAttributes,
+} from "react";
 import { cn } from "../../lib/utils";
 
 export type LiquidGlassProps = HTMLAttributes<HTMLDivElement> & {
@@ -27,153 +35,166 @@ export type LiquidGlassProps = HTMLAttributes<HTMLDivElement> & {
  * Chromium refracts; Safari, Firefox and reduced-transparency fall back to
  * frosted glass.
  */
-export function LiquidGlass({
-  children,
-  className,
-  contentClassName,
-  radius = 999,
-  bevelDepth = 14,
-  scale = 48,
-  aberration = 4,
-  frost = 0.4,
-  backdropBlur = 0.5,
-  tint = 0.12,
-  style,
-  ...rest
-}: LiquidGlassProps) {
-  const reactId = useId().replace(/:/g, "");
-  const rootRef = useRef<HTMLDivElement>(null);
-  const blobRef = useRef<string | null>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  const [filter, setFilter] = useState<{ id: string; svg: string } | null>(
-    null,
-  );
-  const [mode, setMode] = useState<"pending" | "simple" | "opaque">("pending");
+export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
+  function LiquidGlass(
+    {
+      children,
+      className,
+      contentClassName,
+      radius = 999,
+      bevelDepth = 14,
+      scale = 48,
+      aberration = 4,
+      frost = 0.4,
+      backdropBlur = 0.5,
+      tint = 0.12,
+      style,
+      ...rest
+    },
+    forwardedRef,
+  ) {
+    const reactId = useId().replace(/:/g, "");
+    const rootRef = useRef<HTMLDivElement | null>(null);
+    const setRootRef = useCallback(
+      (node: HTMLDivElement | null) => {
+        rootRef.current = node;
+        if (typeof forwardedRef === "function") forwardedRef(node);
+        else if (forwardedRef) forwardedRef.current = node;
+      },
+      [forwardedRef],
+    );
+    const blobRef = useRef<string | null>(null);
+    const [size, setSize] = useState({ w: 0, h: 0 });
+    const [filter, setFilter] = useState<{ id: string; svg: string } | null>(
+      null,
+    );
+    const [mode, setMode] = useState<"pending" | "simple" | "opaque">("pending");
 
-  useEffect(() => {
-    if (prefersReducedTransparency()) setMode("opaque");
-    else if (isSafariLike() || !supportsUrlBackdropFilter()) setMode("simple");
-  }, []);
+    useEffect(() => {
+      if (prefersReducedTransparency()) setMode("opaque");
+      else if (isSafariLike() || !supportsUrlBackdropFilter()) setMode("simple");
+    }, []);
 
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el || mode !== "pending") return;
-    const ro = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      // Border box, so the map matches the backdrop-filter layer.
-      const box = entry.borderBoxSize?.[0];
-      const width = box?.inlineSize ?? entry.contentRect.width;
-      const height = box?.blockSize ?? entry.contentRect.height;
-      setSize({
-        w: Math.max(1, Math.round(width)),
-        h: Math.max(1, Math.round(height)),
+    useEffect(() => {
+      const el = rootRef.current;
+      if (!el || mode !== "pending") return;
+      const ro = new ResizeObserver(([entry]) => {
+        if (!entry) return;
+        // Border box, so the map matches the backdrop-filter layer.
+        const box = entry.borderBoxSize?.[0];
+        const width = box?.inlineSize ?? entry.contentRect.width;
+        const height = box?.blockSize ?? entry.contentRect.height;
+        setSize({
+          w: Math.max(1, Math.round(width)),
+          h: Math.max(1, Math.round(height)),
+        });
       });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [mode]);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }, [mode]);
 
-  useEffect(() => {
-    if (mode !== "pending" || size.w <= 1 || size.h <= 1) return;
-    let cancelled = false;
+    useEffect(() => {
+      if (mode !== "pending" || size.w <= 1 || size.h <= 1) return;
+      let cancelled = false;
 
-    (async () => {
-      const mapUrl = await generateDisplacementBlobUrl({
-        width: size.w,
-        height: size.h,
-        radius: Math.min(radius, size.w / 2, size.h / 2),
-        bevelDepth: Math.min(bevelDepth, Math.min(size.w, size.h) / 2),
-        dpr: Math.min(window.devicePixelRatio || 1, 2),
-      });
-      // Decode the map before the filter attaches.
-      await new Promise<void>((resolve) => {
-        const img = new Image();
-        img.onload = img.onerror = () => resolve();
-        img.src = mapUrl;
-      });
-      if (cancelled) {
-        URL.revokeObjectURL(mapUrl);
-        return;
-      }
-      if (blobRef.current) URL.revokeObjectURL(blobRef.current);
-      blobRef.current = mapUrl;
-
-      // Fresh id each rebuild, because browsers cache filter output by id.
-      const id = `lg-${reactId}-${size.w}x${size.h}-${Date.now().toString(36)}`;
-      setFilter({
-        id,
-        svg: buildFilterSvg({
-          id,
-          mapUrl,
+      (async () => {
+        const mapUrl = await generateDisplacementBlobUrl({
           width: size.w,
           height: size.h,
-          scale,
-          aberration,
-          frost,
-        }),
-      });
-    })();
+          radius: Math.min(radius, size.w / 2, size.h / 2),
+          bevelDepth: Math.min(bevelDepth, Math.min(size.w, size.h) / 2),
+          dpr: Math.min(window.devicePixelRatio || 1, 2),
+        });
+        // Decode the map before the filter attaches.
+        await new Promise<void>((resolve) => {
+          const img = new Image();
+          img.onload = img.onerror = () => resolve();
+          img.src = mapUrl;
+        });
+        if (cancelled) {
+          URL.revokeObjectURL(mapUrl);
+          return;
+        }
+        if (blobRef.current) URL.revokeObjectURL(blobRef.current);
+        blobRef.current = mapUrl;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [mode, size.w, size.h, radius, bevelDepth, scale, aberration, frost, reactId]);
+        // Fresh id each rebuild, because browsers cache filter output by id.
+        const id = `lg-${reactId}-${size.w}x${size.h}-${Date.now().toString(36)}`;
+        setFilter({
+          id,
+          svg: buildFilterSvg({
+            id,
+            mapUrl,
+            width: size.w,
+            height: size.h,
+            scale,
+            aberration,
+            frost,
+          }),
+        });
+      })();
 
-  useEffect(
-    () => () => {
-      if (blobRef.current) URL.revokeObjectURL(blobRef.current);
-    },
-    [],
-  );
+      return () => {
+        cancelled = true;
+      };
+    }, [mode, size.w, size.h, radius, bevelDepth, scale, aberration, frost, reactId]);
 
-  const backdrop =
-    mode === "opaque"
-      ? "none"
-      : mode === "simple"
-        ? "blur(20px) saturate(1.4)"
-        : filter
-          ? `blur(${backdropBlur}px) saturate(1.85) brightness(1.02) url(#${filter.id})`
-          : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`;
+    useEffect(
+      () => () => {
+        if (blobRef.current) URL.revokeObjectURL(blobRef.current);
+      },
+      [],
+    );
 
-  return (
-    <div
-      ref={rootRef}
-      data-refract={mode === "pending" && filter ? "true" : "false"}
-      data-lg-mode={mode}
-      className={cn(
-        "relative overflow-hidden liquid-glass-root",
-        mode === "simple" && "bg-white/70 dark:bg-neutral-900/60",
-        mode === "opaque" && "bg-white dark:bg-neutral-900",
-        className,
-      )}
-      style={{
-        borderRadius: radius,
-        backgroundColor:
-          mode === "pending"
-            ? `rgb(var(--lg-tint-rgb, 255 255 255) / ${tint})`
-            : undefined,
-        backdropFilter: backdrop,
-        WebkitBackdropFilter: backdrop,
-        ...style,
-      }}
-      {...rest}
-    >
-      {filter ? (
-        <span
-          key={filter.id}
-          aria-hidden
-          className="pointer-events-none absolute size-0 overflow-hidden lg-svg-host"
-          dangerouslySetInnerHTML={{ __html: filter.svg }}
-        />
-      ) : null}
-      {contentClassName ? (
-        <div className={contentClassName}>{children}</div>
-      ) : (
-        children
-      )}
-    </div>
-  );
-}
+    const backdrop =
+      mode === "opaque"
+        ? "none"
+        : mode === "simple"
+          ? "blur(20px) saturate(1.4)"
+          : filter
+            ? `blur(${backdropBlur}px) url(#${filter.id}) saturate(1.72) brightness(1.04)`
+            : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`;
+
+    return (
+      <div
+        ref={setRootRef}
+        data-refract={mode === "pending" && filter ? "true" : "false"}
+        data-lg-mode={mode}
+        className={cn(
+          "relative overflow-hidden liquid-glass-root",
+          mode === "simple" && "bg-white/70 dark:bg-neutral-900/60",
+          mode === "opaque" && "bg-white dark:bg-neutral-900",
+          className,
+        )}
+        style={{
+          borderRadius: radius,
+          backgroundColor:
+            mode === "pending"
+              ? `rgb(var(--lg-tint-rgb, 255 255 255) / ${tint})`
+              : undefined,
+          backdropFilter: backdrop,
+          WebkitBackdropFilter: backdrop,
+          ...style,
+        }}
+        {...rest}
+      >
+        {filter ? (
+          <span
+            key={filter.id}
+            aria-hidden
+            className="pointer-events-none absolute size-0 overflow-hidden lg-svg-host"
+            dangerouslySetInnerHTML={{ __html: filter.svg }}
+          />
+        ) : null}
+        {contentClassName ? (
+          <div className={contentClassName}>{children}</div>
+        ) : (
+          children
+        )}
+      </div>
+    );
+  },
+);
 
 function supportsUrlBackdropFilter() {
   if (typeof CSS === "undefined" || !CSS.supports) return false;
@@ -367,7 +388,8 @@ function buildFilterSvg({
   aberration,
   frost,
 }: FilterOptions) {
-  const pad = Math.ceil(scale + aberration + 4);
+  // Room for each colour channel's full displacement plus the frost halo.
+  const pad = Math.ceil(scale + aberration * 1.75 + 6);
   const px = (pad / Math.max(1, width)) * 100;
   const py = (pad / Math.max(1, height)) * 100;
   const region = `x="-${px.toFixed(3)}%" y="-${py.toFixed(3)}%" width="${(100 + 2 * px).toFixed(3)}%" height="${(100 + 2 * py).toFixed(3)}%"`;
@@ -377,15 +399,17 @@ function buildFilterSvg({
   const displace = (s: number, result: string) =>
     `<feDisplacementMap in="SourceGraphic" in2="map" scale="${s}" xChannelSelector="R" yChannelSelector="G" result="${result}"/>`;
 
-  // One pass without aberration, so no screen-blend seams.
+  // Spectral split: red bends furthest, green holds the focus and blue lags.
+  // The wider 1.6x spread keeps the prismatic rim readable on small chrome.
+  const spread = aberration * 1.6;
   const body =
     aberration <= 0
       ? `${displace(scale, "rgb")}`
-      : `${displace(scale + aberration, "dispR")}
+      : `${displace(scale + spread, "dispR")}
   <feColorMatrix in="dispR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red"/>
   ${displace(scale, "dispG")}
   <feColorMatrix in="dispG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="green"/>
-  ${displace(Math.max(0, scale - aberration), "dispB")}
+  ${displace(Math.max(0, scale - spread), "dispB")}
   <feColorMatrix in="dispB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="blue"/>
   <feBlend in="red" in2="green" mode="screen" result="rg"/>
   <feBlend in="rg" in2="blue" mode="screen" result="rgb"/>`;

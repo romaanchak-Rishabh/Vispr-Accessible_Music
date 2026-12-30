@@ -46,11 +46,11 @@ export function MobileNavBar({ title, canGoBack, onBack }: MobileNavBarProps): J
         className="navbar-glass lg-app-glass"
         radius={0}
         bevelDepth={12}
-        scale={20}
-        aberration={3}
-        frost={0.3}
-        backdropBlur={24}
-        tint={0.42}
+        scale={28}
+        aberration={10}
+        frost={0.16}
+        backdropBlur={8}
+        tint={0.32}
       />
       <div className="navbar-inner">
         {canGoBack ? (
