@@ -198,6 +198,19 @@ test.describe('mobile liquid glass chrome', () => {
     if (!first || !second) throw new Error('missing tab geometry');
 
     const client = await page.context().newCDPSession(page);
+    // Simulate iOS Safari dropping/cancelling the pointer stream for touches:
+    // the drag must still work purely through native touch listeners.
+    await page.evaluate(() => {
+      for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+        window.addEventListener(
+          type,
+          (event) => {
+            if ((event as PointerEvent).pointerType === 'touch') event.stopImmediatePropagation();
+          },
+          true,
+        );
+      }
+    });
     const y = first.y + first.height / 2;
     const startX = first.x + first.width / 2;
     const endX = second.x + second.width * 0.85;
@@ -206,16 +219,25 @@ test.describe('mobile liquid glass chrome', () => {
       type: 'touchStart',
       touchPoints: [{ x: startX, y }],
     });
+    let touchScaleX = 0;
     for (let i = 1; i <= 8; i++) {
       await client.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
         touchPoints: [{ x: startX + ((endX - startX) * i) / 8, y }],
       });
       await page.waitForTimeout(16);
+      const lens = await nav.locator('.tab-lens').evaluate((el) => {
+        const m = new DOMMatrixReadOnly(getComputedStyle(el).transform === 'none' ? undefined : getComputedStyle(el).transform);
+        return { a: m.a };
+      });
+      touchScaleX = Math.max(touchScaleX, lens.a);
       if (i === 5) {
         await expect(nav).toHaveClass(/is-dragging/);
+        await expect(nav.locator('.tab-item.is-preview')).toHaveText('Browse');
+        await expect(nav.locator('.tab-item[aria-current="page"]')).toHaveText('Listen Now');
       }
     }
+    expect(touchScaleX).toBeGreaterThan(1.005);
     await page.waitForTimeout(130);
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
@@ -238,6 +260,13 @@ test.describe('mobile liquid glass chrome', () => {
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect(nav.locator('.tab-item[aria-current="page"]')).toHaveText('Library');
     await expect(nav.locator('.tab-item.active')).toHaveText('Library');
+
+    // Plain touch taps still switch tabs after drag gestures.
+    const settingsBox = await tabs.nth(4).boundingBox();
+    if (!settingsBox) throw new Error('missing tab geometry');
+    await page.touchscreen.tap(settingsBox.x + settingsBox.width / 2, settingsBox.y + settingsBox.height / 2);
+    await expect(nav.locator('.tab-item[aria-current="page"]')).toHaveText('Settings');
+    await expect(nav.locator('.tab-item.active')).toHaveText('Settings');
 
     expect(errors).toEqual([]);
   });

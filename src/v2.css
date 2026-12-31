@@ -6245,6 +6245,7 @@ html[data-theme='dark'] .lg-app-glass[data-lg-mode='simple'] {
   border-top: 0;
   box-shadow: none;
   overflow: visible;
+  touch-action: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -6320,7 +6321,10 @@ html[data-theme='dark'] .lg-app-glass[data-lg-mode='simple'] {
   letter-spacing: 0.005em;
   line-height: 1.1;
   cursor: pointer;
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
   transition: color 160ms ease, transform 220ms var(--spring);
 }
 

@@ -29,6 +29,7 @@ const SPRING_EASE = 'cubic-bezier(0.22, 1.28, 0.36, 1)';
 
 type DragState = {
   pointerId: number;
+  source: 'pointer' | 'touch';
   startX: number;
   startY: number;
   lastX: number;
@@ -67,6 +68,7 @@ export function TabBar(): JSX.Element {
   const tab = useUI((s) => s.tab);
   const setTab = useUI((s) => s.setTab);
   const navRef = useRef<HTMLElement>(null);
+  const itemsRef = useRef<HTMLDivElement>(null);
   const lensRef = useRef<HTMLDivElement>(null);
   const previousTab = useRef(tab);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
@@ -226,8 +228,7 @@ export function TabBar(): JSX.Element {
     rafRef.current = window.requestAnimationFrame(step);
   };
 
-  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
+  const beginDrag = (clientX: number, clientY: number, source: DragState['source'], id: number) => {
     const metrics = getMetrics();
     if (!metrics) return;
     suppressClickRef.current = false;
@@ -236,10 +237,11 @@ export function TabBar(): JSX.Element {
     const matrix = new DOMMatrixReadOnly(computed.transform === 'none' ? undefined : computed.transform);
     const x = clamp(matrix.e, 0, Math.max(0, metrics.rect.width - metrics.slot));
     dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      lastX: event.clientX,
+      pointerId: id,
+      source,
+      startX: clientX,
+      startY: clientY,
+      lastX: clientX,
       lastT: performance.now(),
       velocityX: 0,
       moved: false,
@@ -250,39 +252,34 @@ export function TabBar(): JSX.Element {
     motionRef.current = { x, targetX: x, stretch: 0, targetStretch: 0, rot: 0, targetRot: 0 };
   };
 
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const moveDrag = (clientX: number, clientY: number) => {
     const drag = dragRef.current;
     const metrics = getMetrics();
-    if (!drag || !metrics || event.pointerId !== drag.pointerId) return;
+    if (!drag || !metrics) return;
     const now = performance.now();
     if (!drag.moved) {
-      const dx = event.clientX - drag.startX;
-      const dy = event.clientY - drag.startY;
+      const dx = clientX - drag.startX;
+      const dy = clientY - drag.startY;
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       drag.moved = true;
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // Pointer capture can fail if the pointer was already released.
-      }
       navRef.current?.classList.add('is-dragging');
       // Re-sync in case the lens was mid-transition when the drag crossed the threshold.
       const computed = getComputedStyle(metrics.lens);
       const matrix = new DOMMatrixReadOnly(computed.transform === 'none' ? undefined : computed.transform);
       const startX = clamp(matrix.e, 0, Math.max(0, metrics.rect.width - metrics.slot));
       drag.currentX = startX;
-      drag.lastX = event.clientX;
+      drag.lastX = clientX;
       drag.lastT = now;
       motionRef.current = { x: startX, targetX: startX, stretch: 0, targetStretch: 0, rot: 0, targetRot: 0 };
       runRaf();
     }
 
-    const rawX = event.clientX - metrics.rect.left - metrics.slot / 2;
+    const rawX = clientX - metrics.rect.left - metrics.slot / 2;
     const targetX = clamp(rawX, 0, Math.max(0, metrics.rect.width - metrics.slot));
     const dt = Math.max(1, now - drag.lastT);
-    const instant = (event.clientX - drag.lastX) / dt;
+    const instant = (clientX - drag.lastX) / dt;
     drag.velocityX = drag.velocityX * 0.55 + instant * 0.45;
-    drag.lastX = event.clientX;
+    drag.lastX = clientX;
     drag.lastT = now;
     const motion = motionRef.current;
     motion.targetX = targetX;
@@ -296,17 +293,14 @@ export function TabBar(): JSX.Element {
     }
   };
 
-  const finishPointer = (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+  const endDrag = (cancelled: boolean) => {
     const drag = dragRef.current;
-    if (!drag || event.pointerId !== drag.pointerId) return;
+    if (!drag) return;
     dragRef.current = null;
     stopRaf();
     if (!drag.moved) return;
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
     // Swallow the synthetic click that follows this drag, even if the browser
-    // delivers it a beat after pointerup (common on touch).
+    // delivers it a beat after the pointer/touch ends.
     suppressClickRef.current = true;
     const velocityX = performance.now() - drag.lastT > 90 ? 0 : drag.velocityX;
     const targetIndex = cancelled ? activeIndex : resolveDropIndex(velocityX, previewRef.current ?? activeIndex);
@@ -320,9 +314,98 @@ export function TabBar(): JSX.Element {
     snapLens(drag.currentX, drag.stretch, drag.rot, targetIndex);
   };
 
-  const handlePointerLeave = () => {
-    if (dragRef.current && !dragRef.current.moved) dragRef.current = null;
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'touch' && event.button !== 0) return;
+    // Native touch handlers drive touch input; if the browser also sends a
+    // pointerdown for the same finger, let the touch stream win.
+    const existing = dragRef.current;
+    if (event.pointerType === 'touch' && existing?.source === 'touch') return;
+    beginDrag(event.clientX, event.clientY, 'pointer', event.pointerId);
   };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.source !== 'pointer' || event.pointerId !== drag.pointerId) return;
+    const wasMoved = drag.moved;
+    moveDrag(event.clientX, event.clientY);
+    if (!wasMoved && drag.moved) {
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture can fail if the pointer was already released.
+      }
+    }
+  };
+
+  const finishPointer = (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const drag = dragRef.current;
+    if (!drag || drag.source !== 'pointer' || event.pointerId !== drag.pointerId) return;
+    if (drag.moved && event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      try {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture releases for pointers that already ended.
+      }
+    }
+    endDrag(cancelled);
+  };
+
+  const handlePointerLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag?.source === 'pointer' && !drag.moved && event.pointerType === 'mouse') {
+      dragRef.current = null;
+    }
+  };
+
+  // iOS Safari cancels pointer streams on draggable buttons unless touch events
+  // are handled directly with non-passive listeners. Touch taps still fall
+  // through to click; only after the drag threshold do we preventDefault.
+  const touchActionsRef = useRef({ beginDrag, moveDrag, endDrag });
+  touchActionsRef.current = { beginDrag, moveDrag, endDrag };
+
+  useEffect(() => {
+    const el = itemsRef.current;
+    if (!el) return;
+    const findTouch = (list: TouchList, id: number): Touch | null => {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].identifier === id) return list[i];
+      }
+      return null;
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) return;
+      const touch = event.changedTouches[0] ?? event.touches[0];
+      if (!touch) return;
+      const drag = dragRef.current;
+      if (drag?.source === 'pointer' && drag.moved) return;
+      touchActionsRef.current.beginDrag(touch.clientX, touch.clientY, 'touch', touch.identifier);
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const drag = dragRef.current;
+      if (!drag || drag.source !== 'touch') return;
+      const touch = findTouch(event.changedTouches, drag.pointerId) ?? findTouch(event.touches, drag.pointerId);
+      if (!touch) return;
+      touchActionsRef.current.moveDrag(touch.clientX, touch.clientY);
+      if (dragRef.current?.moved && event.cancelable) event.preventDefault();
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      const drag = dragRef.current;
+      if (!drag || drag.source !== 'touch') return;
+      if (!findTouch(event.changedTouches, drag.pointerId)) return;
+      if (drag.moved && event.cancelable) event.preventDefault();
+      touchActionsRef.current.endDrag(event.type === 'touchcancel');
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, []);
 
   const handleTabClick = (id: TabId) => {
     cancelLensAnimations();
@@ -361,7 +444,9 @@ export function TabBar(): JSX.Element {
         />
       </div>
       <div
+        ref={itemsRef}
         className="tab-items"
+        onContextMenu={(event) => event.preventDefault()}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(event) => finishPointer(event, false)}
