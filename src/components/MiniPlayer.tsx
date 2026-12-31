@@ -41,8 +41,10 @@ export function MiniPlayer(): JSX.Element | null {
       borderRadius={28}
       style={{
         position: 'fixed',
-        left: '50%',
-        transform: 'translateX(-50%)',
+        left: 0,
+        right: 0,
+        marginLeft: 'auto',
+        marginRight: 'auto',
         width: 'calc(100% - 20px)',
         maxWidth: 608,
         bottom: 'calc(env(safe-area-inset-bottom) + 64px)',

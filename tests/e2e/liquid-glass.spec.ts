@@ -440,13 +440,77 @@ test.describe('liquid glass accessibility preferences', () => {
     for (let i = 0; i < 2; i++) {
       const glass = glasses.nth(i);
       await expect(glass).toHaveAttribute('data-lg-mode', 'simple');
-      const style = await glass.evaluate((el) => ({
-        background: getComputedStyle(el).backgroundColor,
-        backdrop: getComputedStyle(el).backdropFilter,
-      }));
+      const style = await glass.evaluate((el) => {
+        const cs = getComputedStyle(el);
+        const layer = (selector: string) => {
+          const node = el.querySelector<HTMLElement>(selector);
+          return node ? getComputedStyle(node) : null;
+        };
+        const bg = cs.backgroundColor;
+        const match = bg.match(/rgba?\(([^)]+)\)/);
+        const parts = match ? match[1].split(/[\s,/]+/).filter(Boolean) : [];
+        const alpha = parts.length >= 4 ? parseFloat(parts[3]) : 1;
+        const crisp = layer('.lg-fallback-crisp');
+        const soft = layer('.lg-fallback-soft');
+        const base = layer('.lg-fallback-base');
+        return {
+          background: bg,
+          alpha,
+          // Root must stay unfiltered so sibling bands can sample the page.
+          backdrop: cs.backdropFilter,
+          fallback: Boolean(el.querySelector('.lg-fallback')),
+          crispBackdrop: crisp?.backdropFilter ?? '',
+          softBackdrop: soft?.backdropFilter ?? '',
+          baseBackdrop: base?.backdropFilter ?? '',
+          crispPad: crisp ? parseFloat(crisp.paddingTop) : 0,
+          baseInset: base ? parseFloat(base.top) : 0,
+        };
+      });
       expect(style.background).not.toBe('rgba(0, 0, 0, 0)');
-      expect(style.backdrop).toContain('blur(20px)');
+      // Transparent tint lets the backdrop actually diffuse through the glass.
+      expect(style.alpha).toBeLessThan(0.35);
+      expect(style.backdrop).toBe('none');
+      expect(style.fallback).toBe(true);
+      expect(style.crispBackdrop).toContain('blur(0.5px)');
+      expect(style.crispBackdrop).toContain('saturate(2.4)');
+      expect(style.softBackdrop).toContain('blur(5px)');
+      expect(style.baseBackdrop).toContain('blur(16px)');
+      // Rim is a real band and the frosted body starts inside it.
+      expect(style.crispPad).toBeGreaterThanOrEqual(3.5);
+      expect(style.baseInset).toBeGreaterThan(style.crispPad);
     }
+
+    expect(errors).toEqual([]);
+  });
+
+  test('iPhone Safari falls back to layered glass instead of unsupported SVG refraction', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', {
+        get: () =>
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      });
+      Object.defineProperty(navigator, 'vendor', { get: () => 'Apple Computer, Inc.' });
+    });
+    await installNetworkMocks(page);
+    await page.goto('/');
+    await loadDemoLibrary(page);
+
+    const lens = page.locator('.tabbar .tab-lens');
+    await expect(lens).toHaveAttribute('data-lg-mode', 'simple');
+    await expect(lens).toHaveAttribute('data-refract', 'false');
+    await expect(lens.locator('.lg-fallback')).toHaveCount(1);
+    await expect(lens.locator('.lg-fallback-crisp')).toHaveCount(1);
+    await expect(lens.locator('.lg-fallback-base')).toHaveCount(1);
+    const layers = await lens.evaluate((el) => ({
+      root: getComputedStyle(el).backdropFilter,
+      base: getComputedStyle(el.querySelector<HTMLElement>('.lg-fallback-base')!).backdropFilter,
+      crisp: getComputedStyle(el.querySelector<HTMLElement>('.lg-fallback-crisp')!).backdropFilter,
+    }));
+    expect(layers.root).toBe('none');
+    expect(layers.root).not.toContain('url(');
+    expect(layers.base).toContain('blur(16px)');
+    expect(layers.crisp).toContain('saturate(2.4)');
 
     expect(errors).toEqual([]);
   });

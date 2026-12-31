@@ -7,6 +7,7 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type HTMLAttributes,
 } from "react";
 import { cn } from "../../lib/utils";
@@ -32,8 +33,8 @@ export type LiquidGlassProps = HTMLAttributes<HTMLDivElement> & {
 /**
  * Liquid glass surface. A Snell's-law displacement map bends whatever sits
  * behind the element through an SVG filter used as `backdrop-filter`.
- * Chromium refracts; Safari, Firefox and reduced-transparency fall back to
- * frosted glass.
+ * Chromium refracts; Safari/Firefox get layered backdrop bands (crisp
+ * hyper-saturated rim + frosted body) and reduced transparency gets opaque.
  */
 export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
   function LiquidGlass(
@@ -77,7 +78,7 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
 
     useEffect(() => {
       const el = rootRef.current;
-      if (!el || mode !== "pending") return;
+      if (!el || mode === "opaque") return;
       const ro = new ResizeObserver(([entry]) => {
         if (!entry) return;
         // Border box, so the map matches the backdrop-filter layer.
@@ -146,14 +147,35 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
       [],
     );
 
-    const backdrop =
+    const rootBackdrop =
       mode === "opaque"
         ? "none"
-        : mode === "simple"
-          ? "blur(20px) saturate(1.4)"
-          : filter
+        : mode === "pending"
+          ? filter
             ? `${backdropBlur > 0 ? `blur(${backdropBlur}px) ` : ""}url(#${filter.id}) saturate(1.72) brightness(1.04)`
-            : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`;
+            : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`
+          : undefined;
+
+    // Layered fallback for engines without SVG backdrop filters. Three
+    // disjoint bands sample the raw page directly (no nested backdrop roots):
+    // crisp rim refraction, a soft bevel transition and the frosted body.
+    const minDim = Math.min(size.w, size.h);
+    const measured = minDim > 1;
+    const edge = measured
+      ? Math.max(3.5, Math.min(16, minDim * 0.16, Math.max(6, radius * 0.42)))
+      : 8;
+    const inner = measured ? Math.min(edge * 2.3, minDim * 0.36) : 18;
+    const softBand = Math.max(0, inner - edge);
+
+    const tintExpression = `rgb(var(--lg-tint-rgb, 255 255 255) / calc(var(--lg-tint-base, ${tint}) * var(--lg-tint-boost, 1)))`;
+    const rootStyle = {
+      borderRadius: radius,
+      backgroundColor: mode !== "opaque" ? tintExpression : undefined,
+      "--lg-tint-base": tint,
+      backdropFilter: rootBackdrop,
+      WebkitBackdropFilter: rootBackdrop,
+      ...style,
+    } as CSSProperties;
 
     return (
       <div
@@ -162,22 +184,36 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
         data-lg-mode={mode}
         className={cn(
           "relative overflow-hidden liquid-glass-root",
-          mode === "simple" && "bg-white/70 dark:bg-neutral-900/60",
           mode === "opaque" && "bg-white dark:bg-neutral-900",
           className,
         )}
-        style={{
-          borderRadius: radius,
-          backgroundColor:
-            mode === "pending"
-              ? `rgb(var(--lg-tint-rgb, 255 255 255) / ${tint})`
-              : undefined,
-          backdropFilter: backdrop,
-          WebkitBackdropFilter: backdrop,
-          ...style,
-        }}
+        style={rootStyle}
         {...rest}
       >
+        {mode === "simple" ? (
+          <span aria-hidden="true" className="lg-fallback" data-lg-fallback="true">
+            <span className="lg-fallback-crisp" style={{ padding: edge }} />
+            {softBand > 0.5 ? (
+              <span
+                className="lg-fallback-soft"
+                style={{
+                  inset: edge,
+                  padding: softBand,
+                  borderRadius: Math.max(0, radius - edge),
+                }}
+              />
+            ) : null}
+            <span
+              className="lg-fallback-base"
+              style={{
+                inset: inner,
+                borderRadius: Math.max(0, radius - inner),
+              }}
+            />
+            <span className="lg-fallback-sheen" />
+            <span className="lg-fallback-prism" />
+          </span>
+        ) : null}
         {filter ? (
           <span
             key={filter.id}
@@ -187,10 +223,10 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
           />
         ) : null}
         {contentClassName ? (
-          <div className={contentClassName}>{children}</div>
-        ) : (
-          children
-        )}
+          <div className={cn(contentClassName, "relative")}>{children}</div>
+        ) : children ? (
+          <div className="relative">{children}</div>
+        ) : null}
       </div>
     );
   },
@@ -212,7 +248,14 @@ function prefersReducedTransparency() {
 function isSafariLike() {
   if (typeof navigator === "undefined") return false;
   const ua = navigator.userAgent;
-  return /Safari/.test(ua) && !/Chrome|Chromium|Edg|OPR/.test(ua);
+  const vendor = navigator.vendor ?? "";
+  // CSS.supports() returns true for url() backdrop filters in WebKit even
+  // though Safari never paints them. Detect the engine, not the declaration.
+  if (/iPad|iPhone|iPod/.test(ua)) return true;
+  if (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return true;
+  if (/Apple/i.test(vendor) && /Safari/i.test(ua)) return true;
+  if (/Firefox|FxiOS/i.test(ua)) return true;
+  return /AppleWebKit/i.test(ua) && !/Chrome|Chromium|Edg|OPR/i.test(ua);
 }
 
 /* ---------------------------------------------------------------------------

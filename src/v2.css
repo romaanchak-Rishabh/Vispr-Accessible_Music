@@ -6152,21 +6152,26 @@ body.dj-reordering * {
   overflow: hidden;
 }
 
-/* Theme-aware glass body tint for app chrome (the standalone demo keeps white). */
+/* Theme-aware glass body tint for app chrome (the standalone demo keeps white).
+   Dark glass gets a touch more body so white text stays legible over album art. */
 .app-mobile,
 .app-desktop {
   --lg-tint-rgb: 255 255 255;
+  --lg-tint-boost: 1;
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme='light']) :is(.app-mobile, .app-desktop) {
     --lg-tint-rgb: 18 18 22;
+    --lg-tint-boost: 1.7;
   }
 }
 html[data-theme='light'] :is(.app-mobile, .app-desktop) {
   --lg-tint-rgb: 255 255 255;
+  --lg-tint-boost: 1;
 }
 html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
   --lg-tint-rgb: 18 18 22;
+  --lg-tint-boost: 1.7;
 }
 
 /* Prismatic rim: a thin spectral edge that catches the light even when the
@@ -6207,18 +6212,103 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
   pointer-events: none;
 }
 
-/* Theme-aware fallbacks when refraction is unavailable or reduced. */
-.lg-app-glass[data-lg-mode='simple'] {
-  background-color: rgba(250, 250, 252, 0.7);
+/* Fallback refraction for WebKit/Safari and Firefox (SVG url() backdrop
+   filters are not painted there). Aceternity's own fallback is a flat 70%
+   frost slab; instead keep the body tint transparent and layer disjoint
+   backdrop bands that all sample the raw page:
+   - crisp outer rim: sharp, hyper-saturated, slightly brightened colours
+   - soft inner bevel: medium blur that eases into the body
+   - frosted body: strong blur + saturation so colour bleeds through
+   The root itself must not carry a backdrop-filter here: Safari isolates
+   nested backdrop roots, so every band stays a sibling. */
+.lg-fallback {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
 }
-html[data-theme='dark'] .lg-app-glass[data-lg-mode='simple'] {
-  background-color: rgba(28, 28, 32, 0.64);
+
+.lg-fallback > span {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
 }
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme='light']) .lg-app-glass[data-lg-mode='simple'] {
-    background-color: rgba(28, 28, 32, 0.64);
+
+.lg-fallback-crisp,
+.lg-fallback-soft {
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.lg-fallback-crisp {
+  inset: 0;
+  border-radius: inherit;
+  background-color: rgba(255, 255, 255, 0.02);
+  -webkit-backdrop-filter: blur(0.5px) saturate(2.4) brightness(1.12) contrast(1.06);
+  backdrop-filter: blur(0.5px) saturate(2.4) brightness(1.12) contrast(1.06);
+}
+
+.lg-fallback-soft {
+  background-color: rgba(255, 255, 255, 0.02);
+  -webkit-backdrop-filter: blur(5px) saturate(2.1) brightness(1.08) contrast(1.03);
+  backdrop-filter: blur(5px) saturate(2.1) brightness(1.08) contrast(1.03);
+}
+
+.lg-fallback-base {
+  border-radius: inherit;
+  background-color: rgba(255, 255, 255, 0.02);
+  -webkit-backdrop-filter: blur(16px) saturate(1.9) brightness(1.04);
+  backdrop-filter: blur(16px) saturate(1.9) brightness(1.04);
+}
+
+.lg-fallback-sheen {
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(130% 130% at 22% -12%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 26%, rgba(255, 255, 255, 0) 50%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 26%, rgba(255, 255, 255, 0) 72%, rgba(255, 255, 255, 0.06) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.22),
+    inset 0 10px 18px -12px rgba(255, 255, 255, 0.4),
+    inset 0 -14px 22px -16px rgba(0, 0, 0, 0.3);
+}
+
+.lg-fallback-prism {
+  inset: 0;
+  display: none;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from 210deg at 50% 50%,
+    rgba(255, 92, 148, 0.7) 0deg,
+    rgba(255, 224, 120, 0.45) 58deg,
+    rgba(110, 255, 208, 0.55) 120deg,
+    rgba(100, 176, 255, 0.72) 190deg,
+    rgba(192, 124, 255, 0.55) 250deg,
+    rgba(255, 92, 148, 0.7) 330deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  mix-blend-mode: screen;
+  opacity: 0.62;
+}
+
+@supports ((-webkit-mask-composite: xor) or (mask-composite: exclude)) {
+  .lg-fallback-prism {
+    display: block;
+  }
+  /* App chrome already paints its own prismatic rim on the root. */
+  .lg-app-glass .lg-fallback-prism {
+    display: none;
   }
 }
+
 .lg-app-glass[data-lg-mode='opaque'] {
   background-color: var(--bg-elevated);
 }
@@ -6232,9 +6322,11 @@ html[data-theme='dark'] .lg-app-glass[data-lg-mode='simple'] {
 /* Floating mobile tab bar ------------------------------------------ */
 .tabbar {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: 0;
-  transform: translateX(-50%);
+  margin-left: auto;
+  margin-right: auto;
   width: 100%;
   max-width: 640px;
   height: calc(64px + env(safe-area-inset-bottom));
@@ -6246,6 +6338,7 @@ html[data-theme='dark'] .lg-app-glass[data-lg-mode='simple'] {
   box-shadow: none;
   overflow: visible;
   touch-action: none;
+  transform: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
