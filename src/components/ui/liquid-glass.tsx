@@ -33,8 +33,9 @@ export type LiquidGlassProps = HTMLAttributes<HTMLDivElement> & {
 /**
  * Liquid glass surface. A Snell's-law displacement map bends whatever sits
  * behind the element through an SVG filter used as `backdrop-filter`.
- * Chromium refracts; Safari/Firefox get layered backdrop bands (crisp
- * hyper-saturated rim + frosted body) and reduced transparency gets opaque.
+ * Chromium refracts the live backdrop; Safari/Firefox keep a real full-bleed
+ * backdrop frost on the root plus an SVG-displaced chromatic rim layer so the
+ * glass still visibly diffuses and separates colour on iOS.
  */
 export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
   function LiquidGlass(
@@ -66,9 +67,11 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
     );
     const blobRef = useRef<string | null>(null);
     const [size, setSize] = useState({ w: 0, h: 0 });
-    const [filter, setFilter] = useState<{ id: string; svg: string } | null>(
-      null,
-    );
+    const [filter, setFilter] = useState<{
+      id: string;
+      hiddenSvg?: string;
+      refractSvg?: string;
+    } | null>(null);
     const [mode, setMode] = useState<"pending" | "simple" | "opaque">("pending");
 
     useEffect(() => {
@@ -95,17 +98,30 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
     }, [mode]);
 
     useEffect(() => {
-      if (mode !== "pending" || size.w <= 1 || size.h <= 1) return;
+      if (mode === "opaque" || size.w <= 1 || size.h <= 1) return;
       let cancelled = false;
 
       (async () => {
-        const mapUrl = await generateDisplacementBlobUrl({
-          width: size.w,
-          height: size.h,
-          radius: Math.min(radius, size.w / 2, size.h / 2),
-          bevelDepth: Math.min(bevelDepth, Math.min(size.w, size.h) / 2),
-          dpr: Math.min(window.devicePixelRatio || 1, 2),
-        });
+        // The synthetic rim is much larger than a pixel map, so a 1x map is
+        // plenty and keeps Safari's filter rasterisation cheap. WebKit paints
+        // feImage only from data: URIs (blob: images render empty inside SVG
+        // filters), so the Safari path inlines the PNG map.
+        const mapUrl =
+          mode === "simple"
+            ? generateDisplacementDataUrl({
+                width: size.w,
+                height: size.h,
+                radius: Math.min(radius, size.w / 2, size.h / 2),
+                bevelDepth: Math.min(bevelDepth, Math.min(size.w, size.h) / 2),
+                dpr: 1,
+              })
+            : await generateDisplacementBlobUrl({
+                width: size.w,
+                height: size.h,
+                radius: Math.min(radius, size.w / 2, size.h / 2),
+                bevelDepth: Math.min(bevelDepth, Math.min(size.w, size.h) / 2),
+                dpr: Math.min(window.devicePixelRatio || 1, 2),
+              });
         // Decode the map before the filter attaches.
         await new Promise<void>((resolve) => {
           const img = new Image();
@@ -113,26 +129,45 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
           img.src = mapUrl;
         });
         if (cancelled) {
-          URL.revokeObjectURL(mapUrl);
+          if (mode !== "simple") URL.revokeObjectURL(mapUrl);
           return;
         }
-        if (blobRef.current) URL.revokeObjectURL(blobRef.current);
-        blobRef.current = mapUrl;
+        if (mode !== "simple") {
+          if (blobRef.current) URL.revokeObjectURL(blobRef.current);
+          blobRef.current = mapUrl;
+        }
 
         // Fresh id each rebuild, because browsers cache filter output by id.
         const id = `lg-${reactId}-${size.w}x${size.h}-${Date.now().toString(36)}`;
-        setFilter({
-          id,
-          svg: buildFilterSvg({
+        if (mode === "simple") {
+          setFilter({
             id,
-            mapUrl,
-            width: size.w,
-            height: size.h,
-            scale,
-            aberration,
-            frost,
-          }),
-        });
+            refractSvg: buildRefractSvg({
+              id,
+              mapUrl,
+              width: size.w,
+              height: size.h,
+              radius: Math.min(radius, size.w / 2, size.h / 2),
+              bevelDepth: Math.min(bevelDepth, Math.min(size.w, size.h) / 2),
+              scale,
+              aberration,
+              frost,
+            }),
+          });
+        } else {
+          setFilter({
+            id,
+            hiddenSvg: buildFilterSvg({
+              id,
+              mapUrl,
+              width: size.w,
+              height: size.h,
+              scale,
+              aberration,
+              frost,
+            }),
+          });
+        }
       })();
 
       return () => {
@@ -150,22 +185,11 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
     const rootBackdrop =
       mode === "opaque"
         ? "none"
-        : mode === "pending"
-          ? filter
+        : mode === "simple"
+          ? SIMPLE_BACKDROP
+          : filter
             ? `${backdropBlur > 0 ? `blur(${backdropBlur}px) ` : ""}url(#${filter.id}) saturate(1.72) brightness(1.04)`
-            : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`
-          : undefined;
-
-    // Layered fallback for engines without SVG backdrop filters. Three
-    // disjoint bands sample the raw page directly (no nested backdrop roots):
-    // crisp rim refraction, a soft bevel transition and the frosted body.
-    const minDim = Math.min(size.w, size.h);
-    const measured = minDim > 1;
-    const edge = measured
-      ? Math.max(3.5, Math.min(16, minDim * 0.16, Math.max(6, radius * 0.42)))
-      : 8;
-    const inner = measured ? Math.min(edge * 2.3, minDim * 0.36) : 18;
-    const softBand = Math.max(0, inner - edge);
+            : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`;
 
     const tintExpression = `rgb(var(--lg-tint-rgb, 255 255 255) / calc(var(--lg-tint-base, ${tint}) * var(--lg-tint-boost, 1)))`;
     const rootStyle = {
@@ -192,40 +216,37 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
       >
         {mode === "simple" ? (
           <span aria-hidden="true" className="lg-fallback" data-lg-fallback="true">
-            <span className="lg-fallback-crisp" style={{ padding: edge }} />
-            {softBand > 0.5 ? (
+            <span className="lg-fallback-base" />
+            {filter?.refractSvg ? (
               <span
-                className="lg-fallback-soft"
-                style={{
-                  inset: edge,
-                  padding: softBand,
-                  borderRadius: Math.max(0, radius - edge),
-                }}
+                className="lg-fallback-refract"
+                dangerouslySetInnerHTML={{ __html: filter.refractSvg }}
               />
             ) : null}
-            <span
-              className="lg-fallback-base"
-              style={{
-                inset: inner,
-                borderRadius: Math.max(0, radius - inner),
-              }}
-            />
+            <span className="lg-fallback-rim" />
             <span className="lg-fallback-sheen" />
             <span className="lg-fallback-prism" />
           </span>
         ) : null}
-        {filter ? (
+        {filter?.hiddenSvg ? (
           <span
             key={filter.id}
             aria-hidden
             className="pointer-events-none absolute size-0 overflow-hidden lg-svg-host"
-            dangerouslySetInnerHTML={{ __html: filter.svg }}
+            dangerouslySetInnerHTML={{ __html: filter.hiddenSvg }}
           />
         ) : null}
         {contentClassName ? (
-          <div className={cn(contentClassName, "relative")}>{children}</div>
+          <div
+            className={cn(contentClassName, "relative")}
+            style={{ borderRadius: "inherit", overflow: "hidden" }}
+          >
+            {children}
+          </div>
         ) : children ? (
-          <div className="relative">{children}</div>
+          <div className="relative" style={{ borderRadius: "inherit", overflow: "hidden" }}>
+            {children}
+          </div>
         ) : null}
       </div>
     );
@@ -239,6 +260,10 @@ function supportsUrlBackdropFilter() {
     CSS.supports("-webkit-backdrop-filter", "url(#x)")
   );
 }
+
+/** Full-bleed frost for engines that cannot use SVG url() backdrop filters. */
+const SIMPLE_BACKDROP =
+  "blur(20px) saturate(2.2) brightness(1.05) contrast(1.03)";
 
 function prefersReducedTransparency() {
   if (typeof window === "undefined" || !window.matchMedia) return false;
@@ -392,7 +417,19 @@ function computeDisplacementData(opts: DisplacementOptions) {
   return { data, width: W, height: H };
 }
 
-/** PNG blob URL for feImage (WebKit rejects data: URIs inside feImage). */
+/** PNG data URL for feImage in the WebKit/Firefox synthetic rim layer. */
+function generateDisplacementDataUrl(opts: DisplacementOptions) {
+  const { data, width, height } = computeDisplacementData(opts);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("2d context unavailable");
+  ctx.putImageData(new ImageData(data, width, height), 0, 0);
+  return canvas.toDataURL("image/png");
+}
+
+/** PNG blob URL for feImage in the Chromium backdrop-filter path. */
 async function generateDisplacementBlobUrl(opts: DisplacementOptions) {
   const { data, width, height } = computeDisplacementData(opts);
   const canvas = document.createElement("canvas");
@@ -462,4 +499,95 @@ function buildFilterSvg({
   ${body}
   <feGaussianBlur in="rgb" stdDeviation="${frost}"/>
 </filter></svg>`;
+}
+
+/* ---------------------------------------------------------------------------
+ * Safari/Firefox synthetic refraction layer
+ *
+ * WebKit refuses SVG filters inside `backdrop-filter` (bug 245510) and drops
+ * the whole chain, but it happily runs `feDisplacementMap` on SVG content of
+ * the element's own subtree. So the fallback keeps a real full-bleed
+ * `backdrop-filter: blur()` frost on the root and lays a displaced spectral
+ * rim inside the glass: the lens map bends the coloured bands and the per-
+ * channel offsets split them into visible chromatic dispersion. No reliance on
+ * masked backdrop layers or nested backdrop roots.
+ * ------------------------------------------------------------------------- */
+
+type RefractOptions = {
+  id: string;
+  mapUrl: string;
+  width: number;
+  height: number;
+  radius: number;
+  bevelDepth: number;
+  scale: number;
+  aberration: number;
+  frost: number;
+};
+
+function buildRefractSvg({
+  id,
+  mapUrl,
+  width,
+  height,
+  radius,
+  bevelDepth,
+  scale,
+  aberration,
+  frost,
+}: RefractOptions) {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const r = Math.min(radius, w / 2, h / 2);
+  // A thin chromatic caustic hugging the rim, not a filled rainbow band: the
+  // displacement map nudges it a few pixels along the lens normal and the
+  // per-channel offsets split it into an RGB fringe.
+  const band = Math.max(2, Math.min(8, bevelDepth * 0.24, Math.min(w, h) * 0.18));
+  const inset = band / 2;
+  const rectW = Math.max(1, w - band);
+  const rectH = Math.max(1, h - band);
+  const rectR = Math.max(0, r - inset);
+  const bend = Math.max(1, Math.min(12, scale * 0.28));
+  const spread = Math.max(0, Math.min(aberration * 1.1, 8));
+  const blur = Math.max(0.5, Math.min(2.5, frost * 2.5 + 0.35));
+
+  // Room for each channel's displacement plus the blur halo.
+  const pad = Math.ceil((bend + spread) / 2 + blur * 3 + 4);
+  const displace = (s: number, result: string) =>
+    `<feDisplacementMap in="SourceGraphic" in2="map" scale="${s}" xChannelSelector="R" yChannelSelector="G" result="${result}"/>`;
+  const split =
+    aberration <= 0
+      ? displace(bend, "rgb")
+      : `${displace(bend + spread, "dispR")}
+  <feColorMatrix in="dispR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red"/>
+  ${displace(bend, "dispG")}
+  <feColorMatrix in="dispG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="green"/>
+  ${displace(Math.max(0, bend - spread), "dispB")}
+  <feColorMatrix in="dispB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="blue"/>
+  <feBlend in="red" in2="green" mode="screen" result="rg"/>
+  <feBlend in="rg" in2="blue" mode="screen" result="rgb"/>`;
+
+  const spectrumId = `${id}-spectrum`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="${spectrumId}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${w}" y2="${h}">
+      <stop offset="0" stop-color="#ffb0d8"/>
+      <stop offset="0.16" stop-color="#ffd6a6"/>
+      <stop offset="0.32" stop-color="#fff4b8"/>
+      <stop offset="0.5" stop-color="#b6f4dc"/>
+      <stop offset="0.68" stop-color="#a6e2ff"/>
+      <stop offset="0.84" stop-color="#c2b6ff"/>
+      <stop offset="1" stop-color="#ffb0ec"/>
+    </linearGradient>
+    <filter id="${id}" filterUnits="userSpaceOnUse" x="${-pad}" y="${-pad}" width="${w + pad * 2}" height="${h + pad * 2}" color-interpolation-filters="sRGB">
+      <feImage href="${mapUrl}" xlink:href="${mapUrl}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>
+      ${split}
+      <feGaussianBlur in="rgb" stdDeviation="${blur}"/>
+    </filter>
+  </defs>
+  <g filter="url(#${id})">
+    <rect x="${inset}" y="${inset}" width="${rectW}" height="${rectH}" rx="${rectR}" ry="${rectR}" fill="none" stroke="url(#${spectrumId})" stroke-width="${band}"/>
+  </g>
+</svg>`;
 }

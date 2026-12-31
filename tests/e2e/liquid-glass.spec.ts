@@ -440,50 +440,76 @@ test.describe('liquid glass accessibility preferences', () => {
     for (let i = 0; i < 2; i++) {
       const glass = glasses.nth(i);
       await expect(glass).toHaveAttribute('data-lg-mode', 'simple');
+      await expect(glass.locator('.lg-fallback')).toHaveCount(1);
+      // Safari cannot run SVG filters inside backdrop-filter, so the
+      // displacement runs on a full-bleed spectral rim inside the glass.
+      await expect(glass.locator('.lg-fallback-refract svg')).toHaveCount(1);
+      const refract = await glass.locator('.lg-fallback-refract').evaluate((el) => {
+        const svg = el.querySelector('svg');
+        return {
+          displaced: svg?.querySelectorAll('feDisplacementMap').length ?? 0,
+          maps: svg?.querySelectorAll('feImage').length ?? 0,
+          source: svg?.querySelector('feDisplacementMap')?.getAttribute('in') ?? '',
+        };
+      });
+      expect(refract.displaced).toBeGreaterThanOrEqual(3);
+      expect(refract.maps).toBeGreaterThanOrEqual(1);
+      expect(refract.source).toBe('SourceGraphic');
+
       const style = await glass.evaluate((el) => {
         const cs = getComputedStyle(el);
-        const layer = (selector: string) => {
-          const node = el.querySelector<HTMLElement>(selector);
-          return node ? getComputedStyle(node) : null;
-        };
         const bg = cs.backgroundColor;
         const match = bg.match(/rgba?\(([^)]+)\)/);
         const parts = match ? match[1].split(/[\s,/]+/).filter(Boolean) : [];
         const alpha = parts.length >= 4 ? parseFloat(parts[3]) : 1;
-        const crisp = layer('.lg-fallback-crisp');
-        const soft = layer('.lg-fallback-soft');
-        const base = layer('.lg-fallback-base');
+        const rootRect = el.getBoundingClientRect();
+        const box = (selector: string) => {
+          const node = el.querySelector<HTMLElement>(selector);
+          if (!node) return null;
+          const r = node.getBoundingClientRect();
+          return { w: r.width, h: r.height, dx: Math.abs(r.left - rootRect.left), dy: Math.abs(r.top - rootRect.top) };
+        };
+        const layers = Array.from(el.querySelectorAll<HTMLElement>('.lg-fallback, .lg-fallback > span'));
         return {
           background: bg,
           alpha,
-          // Root must stay unfiltered so sibling bands can sample the page.
+          // One plain full-bleed frost on the root; Safari reliably paints it.
           backdrop: cs.backdropFilter,
-          fallback: Boolean(el.querySelector('.lg-fallback')),
-          crispBackdrop: crisp?.backdropFilter ?? '',
-          softBackdrop: soft?.backdropFilter ?? '',
-          baseBackdrop: base?.backdropFilter ?? '',
-          crispPad: crisp ? parseFloat(crisp.paddingTop) : 0,
-          baseInset: base ? parseFloat(base.top) : 0,
+          overflow: cs.overflow,
+          fallback: box('.lg-fallback'),
+          refract: box('.lg-fallback-refract'),
+          rootSize: { w: rootRect.width, h: rootRect.height },
+          extraBackdrops: layers.filter((node) => getComputedStyle(node).backdropFilter !== 'none').length,
         };
       });
       expect(style.background).not.toBe('rgba(0, 0, 0, 0)');
       // Transparent tint lets the backdrop actually diffuse through the glass.
       expect(style.alpha).toBeLessThan(0.35);
-      expect(style.backdrop).toBe('none');
-      expect(style.fallback).toBe(true);
-      expect(style.crispBackdrop).toContain('blur(0.5px)');
-      expect(style.crispBackdrop).toContain('saturate(2.4)');
-      expect(style.softBackdrop).toContain('blur(5px)');
-      expect(style.baseBackdrop).toContain('blur(16px)');
-      // Rim is a real band and the frosted body starts inside it.
-      expect(style.crispPad).toBeGreaterThanOrEqual(3.5);
-      expect(style.baseInset).toBeGreaterThan(style.crispPad);
+      expect(style.backdrop).toContain('blur(20px)');
+      expect(style.backdrop).toContain('saturate(2.2)');
+      expect(style.backdrop).not.toContain('url(');
+      // Radius/overflow are kept off the filtered root so Safari cannot clip
+      // the blur into an inset rectangle with dead space at the edges.
+      expect(style.overflow).toBe('visible');
+      expect(style.extraBackdrops).toBe(0);
+      // Fallback layers cover the whole glass edge to edge (no inset bands).
+      expect(style.fallback).not.toBeNull();
+      expect(style.refract).not.toBeNull();
+      if (!style.fallback || !style.refract) throw new Error('missing fallback layers');
+      expect(style.fallback.dx).toBeLessThanOrEqual(0.5);
+      expect(style.fallback.dy).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(style.fallback.w - style.rootSize.w)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(style.fallback.h - style.rootSize.h)).toBeLessThanOrEqual(0.5);
+      expect(style.refract.dx).toBeLessThanOrEqual(0.5);
+      expect(style.refract.dy).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(style.refract.w - style.rootSize.w)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(style.refract.h - style.rootSize.h)).toBeLessThanOrEqual(0.5);
     }
 
     expect(errors).toEqual([]);
   });
 
-  test('iPhone Safari falls back to layered glass instead of unsupported SVG refraction', async ({ page }) => {
+  test('iPhone Safari falls back to frosted glass with a displaced spectral rim', async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'userAgent', {
@@ -500,17 +526,103 @@ test.describe('liquid glass accessibility preferences', () => {
     await expect(lens).toHaveAttribute('data-lg-mode', 'simple');
     await expect(lens).toHaveAttribute('data-refract', 'false');
     await expect(lens.locator('.lg-fallback')).toHaveCount(1);
-    await expect(lens.locator('.lg-fallback-crisp')).toHaveCount(1);
-    await expect(lens.locator('.lg-fallback-base')).toHaveCount(1);
-    const layers = await lens.evaluate((el) => ({
-      root: getComputedStyle(el).backdropFilter,
-      base: getComputedStyle(el.querySelector<HTMLElement>('.lg-fallback-base')!).backdropFilter,
-      crisp: getComputedStyle(el.querySelector<HTMLElement>('.lg-fallback-crisp')!).backdropFilter,
-    }));
-    expect(layers.root).toBe('none');
+    await expect(lens.locator('.lg-fallback-refract svg')).toHaveCount(1);
+    await expect(lens.locator('.lg-fallback-rim')).toHaveCount(1);
+    const layers = await lens.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      const rootRect = el.getBoundingClientRect();
+      const fallback = el.querySelector<HTMLElement>('.lg-fallback');
+      const refract = el.querySelector<HTMLElement>('.lg-fallback-refract');
+      const covers = (node: HTMLElement | null) => {
+        if (!node) return false;
+        const r = node.getBoundingClientRect();
+        return (
+          Math.abs(r.left - rootRect.left) <= 0.5 &&
+          Math.abs(r.right - rootRect.right) <= 0.5 &&
+          Math.abs(r.top - rootRect.top) <= 0.5 &&
+          Math.abs(r.bottom - rootRect.bottom) <= 0.5
+        );
+      };
+      return {
+        root: cs.backdropFilter,
+        overflow: cs.overflow,
+        fallbackCovers: covers(fallback),
+        refractCovers: covers(refract),
+        displaced: el.querySelectorAll('.lg-fallback-refract feDisplacementMap').length,
+        refractOpacity: refract ? parseFloat(getComputedStyle(refract).opacity) : 0,
+      };
+    });
     expect(layers.root).not.toContain('url(');
-    expect(layers.base).toContain('blur(16px)');
-    expect(layers.crisp).toContain('saturate(2.4)');
+    expect(layers.root).toContain('blur(20px)');
+    expect(layers.root).toContain('saturate(2.2)');
+    expect(layers.overflow).toBe('visible');
+    expect(layers.fallbackCovers).toBe(true);
+    expect(layers.refractCovers).toBe(true);
+    expect(layers.displaced).toBeGreaterThanOrEqual(3);
+    expect(layers.refractOpacity).toBeGreaterThan(0.3);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('installed PWA fills the physical viewport and blends the home-indicator strip', async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installNetworkMocks(page);
+    await page.goto('/');
+    await loadDemoLibrary(page);
+
+    const contract = await page.evaluate(() => {
+      const blocks: string[] = [];
+      const rulesText: string[] = [];
+      const walk = (rules: CSSRuleList) => {
+        for (const rule of Array.from(rules)) {
+          rulesText.push(rule.cssText);
+          if (rule instanceof CSSMediaRule) {
+            if (/display-mode:\s*(standalone|fullscreen)/.test(rule.conditionText)) {
+              blocks.push(rule.cssText);
+            }
+            walk(rule.cssRules);
+          }
+        }
+      };
+      for (const sheet of Array.from(document.styleSheets)) {
+        let rules: CSSRuleList;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue;
+        }
+        walk(rules);
+      }
+      const html = getComputedStyle(document.documentElement);
+      const body = getComputedStyle(document.body);
+      const tabbar = document.querySelector<HTMLElement>('.tabbar');
+      const tabbarRect = tabbar?.getBoundingClientRect();
+      const lens = document.querySelector<HTMLElement>('.tab-lens');
+      return {
+        media: blocks.join('\n'),
+        css: rulesText.join('\n'),
+        htmlBg: html.backgroundColor,
+        bodyBg: body.backgroundColor,
+        chromeBottom: html.getPropertyValue('--chrome-bottom-bg').trim(),
+        tabbar: tabbarRect
+          ? { left: tabbarRect.left, right: tabbarRect.right, bottom: tabbarRect.bottom }
+          : null,
+        lensBackdrop: lens ? getComputedStyle(lens).backdropFilter : '',
+      };
+    });
+    // iOS standalone grows to the large viewport (100vh) instead of staying a
+    // status bar short with a dead strip under the docked tab bar.
+    expect(contract.media).toContain('100vh');
+    expect(contract.media).toContain('.app-mobile');
+    expect(contract.css).toContain('safe-area-inset-bottom');
+    expect(contract.htmlBg).not.toBe('rgba(0, 0, 0, 0)');
+    expect(contract.chromeBottom).not.toBe('');
+    expect(contract.htmlBg).toBe(contract.bodyBg);
+    expect(contract.tabbar).not.toBeNull();
+    expect(contract.tabbar?.left).toBe(0);
+    expect(contract.tabbar?.right).toBe(390);
+    expect(contract.tabbar?.bottom).toBe(844);
 
     expect(errors).toEqual([]);
   });
