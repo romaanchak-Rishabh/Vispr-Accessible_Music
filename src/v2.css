@@ -6182,7 +6182,6 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
    content behind the glass is dark or low-chroma. */
 .tabbar-glass::after,
 .tab-lens::after,
-.mp-v2-glass::after,
 .sidebar-active-glass::after,
 .playerbar-glass::after {
   content: '';
@@ -6495,7 +6494,6 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
   z-index: 0;
   pointer-events: none;
   opacity: 0;
-  border-bottom: 0.5px solid var(--separator);
   transition: opacity 240ms var(--ease-ios);
 }
 
@@ -6537,7 +6535,7 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
   width: 100%;
   height: 100%;
   box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.12),
-    inset 0 1px 0 var(--glass-highlight), inset 0 0 0 0.5px var(--glass-hairline);
+    inset 0 1px 0 var(--glass-highlight);
 }
 
 .mp-v2-content {
@@ -6865,7 +6863,6 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
 @media (prefers-reduced-transparency: reduce) {
   .tabbar-glass::after,
   .tab-lens::after,
-  .mp-v2-glass::after,
   .sidebar-active-glass::after,
   .playerbar-glass::after {
     display: none;

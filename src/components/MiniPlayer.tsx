@@ -1,7 +1,5 @@
 import type { JSX } from 'react';
-import { BorderBeam } from 'border-beam';
 import { usePlayer } from '../store/player';
-import { useSettings } from '../store/settings';
 import { useUI } from '../store/ui';
 import { Artwork } from './Artwork';
 import { SeekBar } from './SeekBar';
@@ -26,19 +24,12 @@ export function MiniPlayer(): JSX.Element | null {
   const seek = usePlayer((s) => s.seek);
   const openNowPlaying = useUI((s) => s.openNowPlaying);
   const showNowPlaying = useUI((s) => s.showNowPlaying);
-  const theme = useSettings((s) => s.theme);
 
   if (!track || showNowPlaying) return null;
 
   return (
-    <BorderBeam
+    <div
       className="mini-player-beam"
-      size="md"
-      colorVariant="colorful"
-      strength={0.7}
-      active={isPlaying}
-      theme={theme === 'system' ? 'auto' : theme}
-      borderRadius={28}
       style={{
         position: 'fixed',
         left: 0,
@@ -118,6 +109,6 @@ export function MiniPlayer(): JSX.Element | null {
           </div>
         </LiquidGlass>
       </div>
-    </BorderBeam>
+    </div>
   );
 }

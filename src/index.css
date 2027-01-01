@@ -313,7 +313,6 @@ input:focus-visible {
 }
 
 /* specular top edge on floating glass surfaces */
-.mini-player::after,
 .install-banner::after {
   content: '';
   position: absolute;
@@ -331,7 +330,6 @@ input:focus-visible {
   top: 0;
   z-index: 40;
   background: var(--nav-blur);
-  border-bottom: 0.5px solid var(--separator);
   padding-top: env(safe-area-inset-top);
 }
 
