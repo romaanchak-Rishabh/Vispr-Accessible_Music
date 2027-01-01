@@ -77,9 +77,14 @@ export async function registerForPush(): Promise<boolean> {
 
     // Upload subscription to server
     const subJson = sub.toJSON();
+    const token = useSettings.getState().ytdlpToken;
+    const headers: HeadersInit = {
+      'Content-Type': 'application/json',
+      ...(token ? { 'X-Auth-Token': token } : {}),
+    };
     const resp = await fetch(`${server}/api/push/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ subscription: subJson }),
     });
 
@@ -106,9 +111,14 @@ export async function unregisterPush(): Promise<void> {
     const sub = await reg?.pushManager?.getSubscription();
     if (sub) {
       await sub.unsubscribe();
+      const token = useSettings.getState().ytdlpToken;
+      const headers: HeadersInit = {
+        'Content-Type': 'application/json',
+        ...(token ? { 'X-Auth-Token': token } : {}),
+      };
       await fetch(`${server}/api/push/unregister`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ endpoint: sub.endpoint }),
       });
     }

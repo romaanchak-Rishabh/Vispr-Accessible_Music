@@ -55,6 +55,47 @@ _vapid_keys_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vap
 _vapid_pub_cache = None
 
 
+def _public_push_endpoint(endpoint):
+    """Validate a Web Push endpoint without allowing it to target local services."""
+    if not isinstance(endpoint, str):
+        return None
+    endpoint = endpoint.strip()
+    if not endpoint or len(endpoint) > 2048:
+        return None
+    try:
+        parts = urlsplit(endpoint)
+        hostname = parts.hostname
+        port = parts.port
+    except (TypeError, ValueError):
+        return None
+    if parts.scheme.lower() != "https" or not hostname:
+        return None
+    if parts.username or parts.password or parts.fragment:
+        return None
+    if port not in (None, 443):
+        return None
+
+    hostname = hostname.rstrip(".").lower()
+    if hostname == "localhost" or hostname.endswith(".localhost") or hostname.endswith(".local"):
+        return None
+
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)}
+    except socket.gaierror:
+        return None
+    if not addresses:
+        return None
+
+    for address in addresses:
+        try:
+            ip = ipaddress.ip_address(address.split("%", 1)[0])
+        except ValueError:
+            return None
+        if not ip.is_global:
+            return None
+    return endpoint
+
+
 def _init_firebase():
     """Initialize Firebase Admin SDK if service-account file is present."""
     global _firebase_app  # noqa: PLW0603
@@ -118,8 +159,21 @@ def _ensure_vapid_keys():
 
 def _send_webpush(subscription_info, payload_json):
     """Send a Web Push notification to a single subscription."""
+    endpoint = _public_push_endpoint(subscription_info.get("endpoint") if isinstance(subscription_info, dict) else None)
+    if not endpoint:
+        print("[push] Rejected unsafe web-push endpoint")
+        return False
+    subscription_info = dict(subscription_info)
+    subscription_info["endpoint"] = endpoint
     try:
         from pywebpush import webpush  # type: ignore[import-untyped]
+        import requests
+
+        class _NoRedirectSession(requests.Session):
+            def post(self, url, **kwargs):
+                kwargs["allow_redirects"] = False
+                return super().post(url, **kwargs)
+
         _, priv_b64 = _ensure_vapid_keys()
         webpush(
             subscription_info,
@@ -127,20 +181,29 @@ def _send_webpush(subscription_info, payload_json):
             vapid_private_key=priv_b64,
             vapid_claims={"sub": "mailto:noreply@example.com"},
             ttl=86400,
+            timeout=10,
+            requests_session=_NoRedirectSession(),
         )
         return True
     except ImportError:
         pass
+    except Exception as exc:
+        print(f"[push] webpush failed: {exc}")
+        return False
     # Minimal fallback using urllib (no encryption — works for empty payloads)
     try:
-        endpoint = subscription_info["endpoint"]
+        class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = urllib.request.build_opener(_NoRedirectHandler)
         req = urllib.request.Request(
             endpoint,
             data=payload_json.encode() if payload_json else b"",
             method="POST",
         )
         req.add_header("TTL", "86400")
-        urllib.request.urlopen(req, timeout=10)
+        opener.open(req, timeout=10)
         return True
     except Exception as exc:
         print(f"[push] webpush failed: {exc}")
@@ -735,11 +798,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(429, {"error": "too many requests"})
                 return
 
-        # ── Push notification endpoints (no auth required) ───────────
+        # ── Push notification endpoints ─────────────────────────────────
         if path == "/api/push/register":
+            if auth_configured() and not check_auth(self.headers):
+                self._json(401, {"error": "unauthorized"})
+                return
             self._handle_push_register()
             return
         if path == "/api/push/unregister":
+            if auth_configured() and not check_auth(self.headers):
+                self._json(401, {"error": "unauthorized"})
+                return
             self._handle_push_unregister()
             return
         if path == "/api/push/notify":
@@ -989,6 +1058,12 @@ class Handler(BaseHTTPRequestHandler):
         subscription = payload.get("subscription")
         if subscription and isinstance(subscription, dict) and subscription.get("endpoint"):
             # Web Push subscription
+            endpoint = _public_push_endpoint(subscription.get("endpoint"))
+            if not endpoint:
+                self._json(400, {"error": "invalid or unsafe push endpoint"})
+                return
+            subscription = dict(subscription)
+            subscription["endpoint"] = endpoint
             tokens = _load_tokens()
             endpoints = [t.get("endpoint") if isinstance(t, dict) else None for t in tokens]
             if subscription["endpoint"] not in endpoints:
@@ -1019,6 +1094,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         token = (payload.get("token") or "").strip()
         endpoint = (payload.get("endpoint") or "").strip()
+        if endpoint:
+            validated_endpoint = _public_push_endpoint(endpoint)
+            if not validated_endpoint:
+                self._json(400, {"error": "invalid or unsafe push endpoint"})
+                return
+            endpoint = validated_endpoint
         tokens = _load_tokens()
         if endpoint:
             tokens = [t for t in tokens if not (isinstance(t, dict) and t.get("endpoint") == endpoint)]
