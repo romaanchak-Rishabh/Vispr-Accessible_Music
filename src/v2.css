@@ -6180,8 +6180,6 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
 
 /* Prismatic rim: a thin spectral edge that catches the light even when the
    content behind the glass is dark or low-chroma. */
-.tabbar-glass::after,
-.tab-lens::after,
 .sidebar-active-glass::after,
 .playerbar-glass::after {
   content: '';
@@ -6281,6 +6279,19 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
     linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 26%, rgba(255, 255, 255, 0) 72%, rgba(255, 255, 255, 0.04) 100%);
 }
 
+/* Keep the iOS/Safari fallback diffusion but drop the synthetic chromatic
+   rim from app chrome so the docked nav and floating player stay borderless. */
+.navbar-glass .lg-fallback-rim,
+.navbar-glass .lg-fallback-refract,
+.tabbar-glass .lg-fallback-rim,
+.tabbar-glass .lg-fallback-refract,
+.tab-lens .lg-fallback-rim,
+.tab-lens .lg-fallback-refract,
+.mp-v2-glass .lg-fallback-rim,
+.mp-v2-glass .lg-fallback-refract {
+  visibility: hidden;
+}
+
 .lg-fallback-prism {
   inset: 0;
   display: none;
@@ -6351,8 +6362,7 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.2), 0 -2px 8px rgba(0, 0, 0, 0.1),
-    inset 0 1px 0 var(--glass-highlight), inset 0 0 0 0.5px var(--glass-hairline);
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.2), 0 -2px 8px rgba(0, 0, 0, 0.1);
 }
 
 .tab-lens-track {
@@ -6373,8 +6383,7 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
   transition: transform 560ms cubic-bezier(0.22, 1.28, 0.36, 1);
   background-image: radial-gradient(120% 100% at 30% 0%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 55%),
     linear-gradient(125deg, rgba(255, 100, 155, 0.1), rgba(255, 220, 130, 0.04) 34%, rgba(95, 225, 255, 0.08) 66%, rgba(165, 120, 255, 0.08));
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.5),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.32);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
 }
 
 .tabbar.is-dragging .tab-lens,
@@ -6534,8 +6543,7 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
 .mini-player .mp-v2-glass {
   width: 100%;
   height: 100%;
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.12),
-    inset 0 1px 0 var(--glass-highlight);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
 .mp-v2-content {
@@ -6861,8 +6869,6 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .tabbar-glass::after,
-  .tab-lens::after,
   .sidebar-active-glass::after,
   .playerbar-glass::after {
     display: none;
