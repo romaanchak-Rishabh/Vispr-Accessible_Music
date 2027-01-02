@@ -6163,7 +6163,7 @@ body.dj-reordering * {
 @media (prefers-color-scheme: dark) {
   html:not([data-theme='light']) :is(.app-mobile, .app-desktop) {
     --lg-tint-rgb: 18 18 22;
-    --lg-tint-boost: 1.45;
+    --lg-tint-boost: 1.15;
     --lg-refract-opacity: 0.88;
   }
 }
@@ -6246,8 +6246,8 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
 
 .lg-fallback-base {
   background:
-    radial-gradient(130% 150% at 16% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0) 58%),
-    linear-gradient(122deg, rgba(255, 92, 148, 0.045) 0%, rgba(255, 214, 120, 0.025) 32%, rgba(110, 255, 208, 0.03) 58%, rgba(120, 150, 255, 0.05) 82%, rgba(190, 124, 255, 0.045) 100%);
+    radial-gradient(130% 150% at 16% 0%, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.018) 30%, rgba(255, 255, 255, 0) 58%),
+    linear-gradient(122deg, rgba(255, 92, 148, 0.028) 0%, rgba(255, 214, 120, 0.016) 32%, rgba(110, 255, 208, 0.02) 58%, rgba(120, 150, 255, 0.032) 82%, rgba(190, 124, 255, 0.028) 100%);
 }
 
 .lg-fallback-refract {
@@ -6275,8 +6275,8 @@ html[data-theme='dark'] :is(.app-mobile, .app-desktop) {
 
 .lg-fallback-sheen {
   background:
-    radial-gradient(130% 130% at 22% -12%, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.03) 26%, rgba(255, 255, 255, 0) 50%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 26%, rgba(255, 255, 255, 0) 72%, rgba(255, 255, 255, 0.04) 100%);
+    radial-gradient(130% 130% at 22% -12%, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.018) 26%, rgba(255, 255, 255, 0) 50%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 26%, rgba(255, 255, 255, 0) 72%, rgba(255, 255, 255, 0.02) 100%);
 }
 
 /* Keep the iOS/Safari fallback diffusion but drop the synthetic chromatic

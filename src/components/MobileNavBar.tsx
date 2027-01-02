@@ -50,7 +50,7 @@ export function MobileNavBar({ title, canGoBack, onBack }: MobileNavBarProps): J
         aberration={4.5}
         frost={0.08}
         backdropBlur={0}
-        tint={0.16}
+        tint={0.08}
       />
       <div className="navbar-inner">
         {canGoBack ? (

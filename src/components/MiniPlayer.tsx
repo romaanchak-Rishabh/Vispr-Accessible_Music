@@ -53,7 +53,7 @@ export function MiniPlayer(): JSX.Element | null {
           aberration={6}
           frost={0.1}
           backdropBlur={0}
-          tint={0.16}
+          tint={0.08}
         >
           <div className="mp-v2-row">
             <button

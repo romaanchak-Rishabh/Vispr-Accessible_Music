@@ -16,7 +16,7 @@ function ActiveGlass(): JSX.Element {
       aberration={3}
       frost={0.06}
       backdropBlur={0}
-      tint={0.08}
+      tint={0.05}
     />
   );
 }

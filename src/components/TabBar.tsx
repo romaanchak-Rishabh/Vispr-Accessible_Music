@@ -428,7 +428,7 @@ export function TabBar(): JSX.Element {
         aberration={6}
         frost={0.08}
         backdropBlur={0}
-        tint={0.16}
+        tint={0.08}
       />
       <div className="tab-lens-track" aria-hidden="true">
         <LiquidGlass
@@ -440,7 +440,7 @@ export function TabBar(): JSX.Element {
           aberration={6}
           frost={0.06}
           backdropBlur={0}
-          tint={0.08}
+          tint={0.05}
         />
       </div>
       <div

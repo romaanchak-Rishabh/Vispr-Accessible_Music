@@ -485,8 +485,8 @@ test.describe('liquid glass accessibility preferences', () => {
       expect(style.background).not.toBe('rgba(0, 0, 0, 0)');
       // Transparent tint lets the backdrop actually diffuse through the glass.
       expect(style.alpha).toBeLessThan(0.35);
-      expect(style.backdrop).toContain('blur(20px)');
-      expect(style.backdrop).toContain('saturate(2.2)');
+      expect(style.backdrop).toContain('blur(14px)');
+      expect(style.backdrop).toContain('saturate(1.75)');
       expect(style.backdrop).not.toContain('url(');
       // Radius/overflow are kept off the filtered root so Safari cannot clip
       // the blur into an inset rectangle with dead space at the edges.
@@ -553,8 +553,8 @@ test.describe('liquid glass accessibility preferences', () => {
       };
     });
     expect(layers.root).not.toContain('url(');
-    expect(layers.root).toContain('blur(20px)');
-    expect(layers.root).toContain('saturate(2.2)');
+    expect(layers.root).toContain('blur(14px)');
+    expect(layers.root).toContain('saturate(1.75)');
     expect(layers.overflow).toBe('visible');
     expect(layers.fallbackCovers).toBe(true);
     expect(layers.refractCovers).toBe(true);

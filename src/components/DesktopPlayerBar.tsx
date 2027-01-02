@@ -73,7 +73,7 @@ export function DesktopPlayerBar(): JSX.Element | null {
           aberration={5}
           frost={0.08}
           backdropBlur={0}
-          tint={0.16}
+          tint={0.08}
         />
         <div className="playerbar-left dp-v2-track-wrap">
           <button

@@ -188,7 +188,7 @@ export const LiquidGlass = forwardRef<HTMLDivElement, LiquidGlassProps>(
         : mode === "simple"
           ? SIMPLE_BACKDROP
           : filter
-            ? `${backdropBlur > 0 ? `blur(${backdropBlur}px) ` : ""}url(#${filter.id}) saturate(1.72) brightness(1.04)`
+            ? `${backdropBlur > 0 ? `blur(${backdropBlur}px) ` : ""}url(#${filter.id}) saturate(1.6) brightness(1.03)`
             : `blur(${Math.max(10, backdropBlur)}px) saturate(1.6) brightness(1.04)`;
 
     const tintExpression = `rgb(var(--lg-tint-rgb, 255 255 255) / calc(var(--lg-tint-base, ${tint}) * var(--lg-tint-boost, 1)))`;
@@ -263,7 +263,7 @@ function supportsUrlBackdropFilter() {
 
 /** Full-bleed frost for engines that cannot use SVG url() backdrop filters. */
 const SIMPLE_BACKDROP =
-  "blur(20px) saturate(2.2) brightness(1.05) contrast(1.03)";
+  "blur(14px) saturate(1.75) brightness(1.02)";
 
 function prefersReducedTransparency() {
   if (typeof window === "undefined" || !window.matchMedia) return false;
